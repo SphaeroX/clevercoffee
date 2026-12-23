@@ -13,7 +13,7 @@ Die Firmware ist auf ein bestimmtes Setup zugeschnitten, umgebaut nach der Anlei
 | Steuerung | ESP32 auf der CleverCoffee-Platine |
 | Display | OLED mit SH1106 oder SSD1306 über I²C (SDA 21, SCL 22) |
 | Waage | Bookoo über Bluetooth |
-| Temperatursensor | TSIC 306 oder DS18B20, oben am Boiler |
+| Temperatursensor | TSIC 306, oben am Boiler (ein DS18B20 geht auch, muss aber unter *Einstellungen → Hardware* gewählt sein) |
 | Brühschalter | an der Platine, Pumpe und Magnetventil über Relais |
 | Dampfschalter | an der Platine |
 | Heißwasserschalter | original verdrahtet, für die Firmware nicht sichtbar |
