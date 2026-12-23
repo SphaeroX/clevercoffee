@@ -3,6 +3,27 @@
 Steuerung für eine Rancilio Silvia E im Vollausbau mit ESP32 auf der CleverCoffee-Platine.
 Sie ist aus [CleverCoffee](https://github.com/rancilio-pid/clevercoffee) entstanden, aber neu geschrieben und nur für diese eine Maschine gedacht. Andere Maschinen und Platinen werden nicht unterstützt.
 
+## Für genau diesen Aufbau
+
+Die Firmware ist auf ein bestimmtes Setup zugeschnitten, umgebaut nach der Anleitung [Rancilio Silvia E, Vollausbau](https://clevercoffee.de/rancilio-silvia-e-konstantin/):
+
+| Teil | Ausführung |
+|---|---|
+| Maschine | Rancilio Silvia E |
+| Steuerung | ESP32 auf der CleverCoffee-Platine |
+| Display | OLED mit SH1106 oder SSD1306 über I²C (SDA 21, SCL 22) |
+| Waage | Bookoo über Bluetooth |
+| Temperatursensor | TSIC 306 oder DS18B20, oben am Boiler |
+| Brühschalter | an der Platine, Pumpe und Magnetventil über Relais |
+| Dampfschalter | an der Platine |
+| Heißwasserschalter | original verdrahtet, für die Firmware nicht sichtbar |
+| Lampen | original, die Heizlampe liegt parallel zur Heizung |
+
+Fehlt das Display oder die Waage oder ist etwas davon defekt, läuft die Maschine trotzdem. Die Bedienung geht dann über Schalter, Heizlampe und Webinterface.
+Wer einen anderen Aufbau hat, sollte diese Firmware nicht aufspielen: Eine abweichende Verdrahtung kann dazu führen, dass die Heizung dauerhaft läuft.
+
+## Funktionen
+
 - Temperaturregelung mit vorausschauendem Aufheizen, Ausgleich beim Bezug und Autotune
 - Bohnen mit Röstgrad im Webinterface wählen, die Temperatur stellt sich danach ein
 - Bezug nach Zeit oder Gewicht mit einer Bluetooth-Waage (Bookoo, auch Acaia, Decent, WeighMyBru und Felicita)
