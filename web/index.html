@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#dfe5e7" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#151d20" media="(prefers-color-scheme:dark)">
+<title>Silvia</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#inhalt">Zum Inhalt</a>
+<header>
+  <a class="brand" href="#start">Silvia</a>
+  <nav aria-label="Hauptmenü">
+    <a href="#start">Start</a>
+    <a href="#bohnen">Bohnen</a>
+    <a href="#bezuege">Bezüge</a>
+    <a href="#einstellungen">Einstellungen</a>
+  </nav>
+  <p id="link" class="link"></p>
+</header>
+<div class="strips">
+  <p class="offline" role="alert" hidden id="alarm"></p>
+  <p class="offline" role="alert" hidden id="offline"><span id="offText"></span><span id="offAge" aria-hidden="true"></span></p>
+</div>
+
+<main id="inhalt" tabindex="-1">
+  <section id="v-start" hidden>
+    <h1 id="sentence" class="sentence" aria-live="polite">Verbindet …</h1>
+    <div id="notice" class="notice" hidden></div>
+
+    <div class="start">
+      <div class="machine">
+        <div id="vessel" class="vessel" data-mode="off">
+          <div id="fill" class="fill"></div>
+          <div id="mark" class="mark"><span id="markText"></span></div>
+          <p class="big"><span id="big">–</span><small id="bigUnit">°C</small></p>
+          <p id="second" class="second" hidden></p>
+          <p class="foot"><span id="footL"></span><span id="footR"></span></p>
+        </div>
+        <div class="rockers">
+          <button id="bOn" class="rocker" role="switch" aria-checked="false"><i aria-hidden="true"></i><span><b>Maschine</b><em></em></span></button>
+          <button id="bSteam" class="rocker" role="switch" aria-checked="false"><i aria-hidden="true"></i><span><b>Dampf</b><em></em></span></button>
+        </div>
+        <p id="powerMsg" class="msg" role="status"></p>
+        <p id="standby" class="quiet"></p>
+      </div>
+
+      <div class="side">
+        <div class="row bean">
+          <label for="bean">Bohne</label>
+          <select id="bean"></select>
+          <p id="beanInfo" class="quiet"></p>
+          <p id="beanWarn" class="warn" hidden></p>
+          <p id="beanMsg" class="msg" role="status"></p>
+        </div>
+        <div class="row scale">
+          <span>Waage</span>
+          <output id="weight"></output>
+          <button id="tare" class="btn">Tara</button>
+          <p id="scaleMsg" class="msg" role="status"></p>
+        </div>
+        <div class="row last" id="last" hidden></div>
+        <div class="chart">
+          <div class="charthead">
+            <h2>Verlauf</h2>
+            <div id="range" class="seg small" role="group" aria-label="Zeitraum"></div>
+          </div>
+          <dl id="readout" class="readout"></dl>
+          <canvas id="chart" tabindex="0" role="img"></canvas>
+          <details id="table"><summary>Werte als Tabelle</summary><div></div></details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-page" hidden></section>
+</main>
+
+<div id="savebar" class="savebar" hidden>
+  <p id="saveText" role="status"></p>
+  <button id="discard" class="btn">Verwerfen</button>
+  <button id="save" class="btn primary">Speichern</button>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlgT"></dialog>
+<script src="app.js"></script>
+</body>
+</html>

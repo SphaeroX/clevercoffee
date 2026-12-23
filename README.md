@@ -1,108 +1,141 @@
-# CleverCoffee
-(formerly Rancilio PID)
+# Silvia-E-Firmware
 
-<div align="center">
-<img src="https://img.shields.io/github/actions/workflow/status/rancilio-pid/clevercoffee/main.yml?branch=master">
-<img src="https://img.shields.io/github/last-commit/rancilio-pid/clevercoffee/master"><br>
-<a href="https://ko-fi.com/clevercoffee" target="_blank" style="color: black; text-decoration: none;">Buy Me a Coffee at ko-fi.com</a>
-</div>
+Steuerung für eine Rancilio Silvia E im Vollausbau mit ESP32 auf der CleverCoffee-Platine.
+Sie ist aus [CleverCoffee](https://github.com/rancilio-pid/clevercoffee) entstanden, aber neu geschrieben und nur für diese eine Maschine gedacht. Andere Maschinen und Platinen werden nicht unterstützt.
 
-## About
+- Temperaturregelung mit vorausschauendem Aufheizen, Ausgleich beim Bezug und Autotune
+- Bohnen mit Röstgrad im Webinterface wählen, die Temperatur stellt sich danach ein
+- Bezug nach Zeit oder Gewicht mit einer Bluetooth-Waage (Bookoo, auch Acaia, Decent, WeighMyBru und Felicita)
+- Die originale Heizlampe blinkt, wenn die Maschine bereit ist
+- Rückspülprogramm, Dampf, automatisches Ausschalten, Bezugsliste
+- Update über WLAN, Sicherung der Einstellungen
 
-This project implements a PID controller for stable and accurate temperature control, originally for the Rancilio Silvia but it also supports Gaggia and Quickmill machines. Others machines can easily be added or may already be compatible.
+> **Stand:** Gebaut und am PC getestet, aber noch nicht an einer echten Maschine erprobt.
+> Beim ersten Start deshalb dabeibleiben und den Netzstecker in Reichweite haben.
 
-Additional features include:
+## Erste Installation
 
-* Shot timer
-* Configurable pre-infusion
-* Brew by weight
-* Brew by time
-* Pressure monitoring / profiling (still a work in progress)
+Die erste Installation läuft über USB. **Vorher den Netzstecker der Maschine ziehen**, der ESP32 bekommt seinen Strom dann aus dem USB-Kabel.
 
-The hardware has a small footprint and can easily fit into most compact espresso machines. The original wiring of the machine (mostly) remains intact and is only extended. The machine can be easily reverted back to its original state.
+Alle Befehle in PowerShell im Ordner dieses Projekts ausführen.
 
-The project has been in active development and supported for over 5 years with continuous improvements. Hundreds of machines have been successfully modded already.
+### 1. Alte Firmware sichern
 
-You can find our project website here: [Clever Coffee Website](https://clevercoffee.de).
-You can buy our pcb and some parts in the [Clever Coffee Shop](https://shop.clevercoffee.de/).
+`COM3` durch den eigenen Anschluss ersetzen. Er steht im Geräte-Manager unter „Anschlüsse (COM & LPT)“.
 
-This software is free and open source and can be customized to your personal needs.
+```powershell
+& "$HOME\.platformio\penv\Scripts\python.exe" "$HOME\.platformio\packages\tool-esptoolpy\esptool.py" --port COM3 read_flash 0 0x400000 "$HOME\silvia-alt.bin"
+```
 
-We recommend you have a look at the manual before starting a build, you can find the German one [here](https://rancilio-pid.github.io/ranciliopid-handbook/). It is currently being reworked to include all the latest features. 
+Die Datei enthält die alte Firmware mit allen Einstellungen und dem WLAN-Passwort. Nicht weitergeben.
 
-## Chat and Support
-You will find more information, discussions, and support on our [Discord](https://discord.gg/Kq5RFznuU4) server.
-If you want to be part of the project and help with development of hardware, software and documentation you will also find the right channels there.
-**Please keep in mind that we primarily give support for our own PCBs. We may not be able to help with any hardware solutions that are not based on our own PCBs.**
-**Please do not offer any kind of PCB derivatives of our design or own developments without contacting us before.**
+### 2. Neue Firmware aufspielen
 
-## Installation
+```powershell
+& "$HOME\.platformio\penv\Scripts\pio.exe" run -t upload
+```
 
-Starting with version 4.0.0, CleverCoffee requires no development environment setup. You can flash the firmware directly from any Chromium-based browser using our Web Flasher at:
-https://rancilio-pid.github.io/clevercoffee-flasher/
+### 3. Prüfen
 
-## Version
+1. USB-Kabel abziehen, Netzstecker einstecken, Maschine einschalten.
+2. **Im Standby muss die Heizlampe dunkel sein.** Leuchtet sie, sofort den Netzstecker ziehen: Dann ist die Relais-Polarität falsch.
+3. Im Browser `http://silvia.local` öffnen (oder den bisherigen Namen der Maschine). Klappt das nicht, siehe [WLAN](#wlan).
+4. Unter *Einstellungen → System* steht, was aus der alten Firmware übernommen wurde.
+5. Prüfen, ob die angezeigte Temperatur bei kalter Maschine etwa der Raumtemperatur entspricht.
+6. Einschalten und beobachten: Die Lampe geht an, die Temperatur steigt innerhalb von etwa einer Minute.
+7. Kurz Wasser beziehen: Der Brühschalter startet und stoppt die Pumpe.
+8. Waage einschalten. Sie wird gesucht, sobald die Maschine an ist, und danach gemerkt.
+9. Ist alles durchgewärmt, unter *Einstellungen → Regelung* einmal **Autotune** starten.
 
-Version 4.0.0 is a major release that brings significant improvements and new features. Development continues exclusively for ESP32.
+Hat die Firmware keine vollständige alte Konfiguration gefunden, steht die Maschine auf „nicht bestätigt“ und schaltet nichts. Dann unter *Einstellungen → Hardware* die Angaben eintragen und bestätigen.
 
-### What's New
+### Zurück zur alten Firmware
 
-**Zero Compile-Time Dependencies**
+Netzstecker ziehen, USB anschließen und die Sicherung zurückspielen:
 
-You no longer need to install VS Code, PlatformIO or Git. Flashing is done entirely through the browser-based Web Flasher or our Python script.
+```powershell
+& "$HOME\.platformio\penv\Scripts\python.exe" "$HOME\.platformio\packages\tool-esptoolpy\esptool.py" --port COM3 write_flash 0 "$HOME\silvia-alt.bin"
+```
 
-**New Configuration System**
+## Benutzung
 
-* Replaced EEPROM-based configuration with a modern, portable and human-readable JSON config file format
-* All configuration now happens via the embedded website
-* Hardware features can be configured without editing any source code
-* Config backup/restore: Download, edit and re-upload your JSON config file via the website
-* Factory/WiFi reset: Reset the firmware or just the WiFi settings to factory defaults without erasing the flash
+### Lampe
 
-**Bluetooth Low Energy Scale Support**
+| Heizlampe | Bedeutung |
+|---|---|
+| lange an | heizt |
+| fünfmal kurz hintereinander | gerade bereit geworden |
+| etwa alle 4 s zweimal kurz | bereit |
+| aus | Standby, Fehler oder gerade kein Heizbedarf |
 
-* Full support for Bluetooth Low Energy scales, including popular models like Acaia scales
-* Automatic connection and reconnection handling
-* Auto-tare functionality that activates when starting a brew
-* Timer feature for BLE scales
-* Visual Bluetooth connection indicator in the status bar
+Die Lampe hängt fest an der Heizung. Das Blinken nutzt deshalb nur die Leistung, die zum Warmhalten ohnehin nötig ist.
 
-**Feature Complete PCB Support**
+„Bereit“ heißt: Boiler **und** Brühgruppe sind warm. Der Boiler braucht nur wenige Minuten, die schwere Gruppe nach der Simulation etwa eine Viertelstunde. Die Gruppe hat keinen Sensor, ihre Temperatur ist berechnet. Unter *Einstellungen → Aufheizen* lässt sich das an die eigene Maschine anpassen.
 
-Full support for the official CleverCoffee PCB, including control over hot water delivery via the ESP.
+### Temperatur nach Bohne
 
-**Home Assistant Integration Improvements**
+| | hell | mittel | dunkel |
+|---|---|---|---|
+| Arabica | 95 °C | 93 °C | 90 °C |
+| Mischung | 94 °C | 92 °C | 89 °C |
+| Robusta | 92 °C | 90 °C | 87 °C |
 
-Improved MQTT discovery message generation for better stability and reliability.
+Das sind Startwerte. Für jede Bohne kann stattdessen eine eigene Temperatur gesetzt werden.
 
-**Connectivity Improvements**
-* Improved offline mode using an ad hoc WiFi connection for access to the web interface
+### WLAN
 
-**Various Bugfixes**
-* Improved handling of headless setups without an OLED display
-* Fixed momentary power switch operation and added reboot on long press
-* Fixed valve control during flush mode
-* Fixed brew/flush timer and weight display in display templates
-* Fixed MDNS error by setting a default hostname
-* Fixed relay pin assignments to prevent issues during boot
-* Fixed pre-infusion handling when time is set to zero
+Die Zugangsdaten der alten Firmware sollten weiter gelten. Findet die Maschine ihr WLAN nicht, öffnet sie das Netz `Silvia-Setup` (Passwort `CleverCoffee`). Verbinden und `http://192.168.4.1` öffnen.
 
+Dieses Netz erscheint auch, wenn das eigene WLAN länger als 3 Minuten ausfällt. Sein Passwort ist öffentlich bekannt. Wer das nicht möchte, setzt unter *Einstellungen → Passwortschutz* ein eigenes Passwort für das Webinterface.
 
-## Feature Overview
- * Control of the brew temperature with an accuracy of up to +/- 0.1 degrees
- * Reaches the target temperature within 5 to 10 minutes after switching on (you should, however, wait a bit longer, e.g. 20 min depending on the machine to heat up the group head etc.)
- * Set PID parameters and monitor current temperature and heater output on a web page hosted on the ESP controller
- * Separate PID for steam mode with own parameters and target temperature (can be enabled in the web interface/MQTT or using the steam switch)
- * Automatically brew by set time including pre-infusion timing
- * Automatically brew by weight using integrated weight cells or Bluetooth Low Energy scales
- * Automatic backflush program
- * Programmable standby timer
- * Supports toggle or momentary switches for brew, steam, hot water delivery and power/standby
- * Allows brew switch detection via an optocoupler module for a minimally invasive installation  
- * MQTT support to monitor and manipulate all important parameters
- * Choose from multiple templates for the display (including vertical), possibility to integrate custom designs
- * Over-the-air updates of the firmware via WiFi (requires OTA Flasher or espota.py)
+### Updates
 
-User feedback and suggestions for further development of the software are most welcome.
+Über *Einstellungen → Firmware-Update* die Datei `.pio\build\silvia\firmware.bin` hochladen. Das geht nur im Standby.
 
-Thanks to every single supporter!
+## Sicherheit
+
+- Das Sicherheitsthermostat und das Dampfthermostat müssen in Reihe zur Heizung bleiben. Schließt das SSR dauerhaft durch, kann die Firmware das nur melden, nicht abschalten. Bei „Sofort den Netzstecker ziehen“ genau das tun.
+- Bei ungültigem Sensorwert, Übertemperatur, fehlendem Temperaturanstieg oder zu langem Heizen schaltet die Heizung ab, bis der Fehler quittiert ist.
+- Wer etwa 3 Minuten ohne Pause Heißwasser zapft, kann die Meldung „Die Heizung wirkt nicht“ auslösen, obwohl nichts defekt ist. Quittieren und wieder einschalten.
+- Nach einem Absturz oder Neustart bleibt die Maschine im Standby.
+- Das Webinterface ist nur für das eigene WLAN gedacht. Die Verbindung ist unverschlüsselt. Ein Passwort lässt sich in den Einstellungen setzen.
+
+## Entwicklung
+
+Aufbau, Verdrahtung und HTTP-API stehen in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
+
+| Ordner | Inhalt |
+|---|---|
+| `components/core` | Regelung und Ablauf, läuft auch auf dem PC |
+| `components/scale` | Bluetooth-Waage |
+| `src` | ESP32: Ausgänge, Sensor, Speicher, WLAN, Webserver |
+| `web` | Webinterface, wird in die Firmware eingebettet |
+| `test` | Tests für den PC mit simulierter Maschine |
+
+Firmware bauen:
+
+```powershell
+& "$HOME\.platformio\penv\Scripts\pio.exe" run
+```
+
+Webinterface ohne Maschine ausprobieren, danach `http://localhost:8080` öffnen:
+
+```powershell
+node tools/mock-server.mjs
+```
+
+Tests (brauchen CMake, Ninja und einen C++20-Compiler):
+
+```powershell
+cmake -S test/host -B build/host -G Ninja; cmake --build build/host; ctest --test-dir build/host --output-on-failure
+```
+
+```powershell
+python test/platform/run.py
+```
+
+Der Test der Waage steht in [components/scale/README.md](components/scale/README.md).
+
+## Lizenz
+
+Siehe [LICENSE](LICENSE). Die Waagenprotokolle stammen zum Teil aus AcaiaArduinoBLE (MIT) von Tate Mazer und Pio Baettig.

@@ -2,14 +2,40 @@ name: Build
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
-    build:
-      runs-on: ubuntu-latest
-      steps:
-        - name: Checkout
-          uses: actions/checkout@v3
-        - name: PlatformIO Run
-          uses: karniv00l/platformio-run-action@v1
-          with:
-            silent: false
-            disable-auto-clean: false
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('platformio.ini', 'dependencies.lock') }}
+      - run: pip install platformio
+      - name: Firmware bauen
+        run: pio run
+      - name: Tests der Regelung
+        run: |
+          cmake -S test/host -B build/host
+          cmake --build build/host
+          ctest --test-dir build/host --output-on-failure
+      - name: Tests der Waage
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Icomponents/scale/src test/scale/test_scale.cpp components/scale/src/protocol.cpp components/scale/src/session.cpp -o build/scale_test
+          build/scale_test
+      - name: Tests der Plattformlogik
+        run: python test/platform/run.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            .pio/build/silvia/firmware.bin
+            .pio/build/silvia/bootloader.bin
+            .pio/build/silvia/partitions.bin
+            .pio/build/silvia/ota_data_initial.bin
