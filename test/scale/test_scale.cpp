@@ -215,7 +215,9 @@ static void testOthers() {
         for (size_t i = 0; i < f.size(); ++i) {
             Bytes bad = f;
             bad[i] ^= 0x10;
-            CHECK(!feed(d, bad).weight);
+            // Bookoo: nur der Kopf entscheidet, nicht jede Waagenfirmware rechnet die Pruefsumme richtig
+            // (Stelle 7 ergibt hier ueber 10 kg und faellt deshalb heraus)
+            CHECK(feed(d, bad).weight == (t == Type::Bookoo && i > 1 && i != 7));
             d.reset(t);
         }
         for (size_t cut = 1; cut < f.size(); ++cut) {
@@ -505,11 +507,13 @@ static void testSession() {
         r.run(7000, &status);
         CHECK(r.s.state() == State::Closing);
     }
-    {   // Wartezeit waechst bei Fehlschlaegen bis 30 s
+    for (const bool known : {false, true}) {   // Wartezeit waechst bei Fehlschlaegen bis 30 s, bei der gemerkten Waage bis 5 s
         Rig r;
-        r.s.setPreferred(r.now, kA);
+        if (known) r.s.setPreferred(r.now, kA);
+        const uint32_t longest = known ? 5000 : 30000;
         uint32_t last = 0;
         for (int i = 0; i < 8; ++i) {
+            if (!known) r.run(4000);   // Sperre nach dem Fehlschlag abwarten
             r.see(kA, "LUNAR-1");
             CHECK(r.s.state() == State::Connecting);
             r.radio.connecting = false;
@@ -517,10 +521,10 @@ static void testSession() {
             const uint32_t start = r.now;
             while (r.s.state() == State::Idle && r.now - start < 60000) r.run(50);
             const uint32_t waited = r.now - start;
-            CHECK(waited >= last && waited <= 30050);
+            CHECK(waited >= last && waited <= longest + 50);
             last = waited;
         }
-        CHECK(last >= 30000);
+        CHECK(last >= longest);
     }
     {   // Verbindungsaufbau haengt: Abbruch, dann Neustart des Funkstapels
         Rig r;

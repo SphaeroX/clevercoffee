@@ -402,6 +402,8 @@ esp_err_t getInfo(httpd_req_t* req) {
     const wifi::Info net = wifi::info();
     const auto config = std::make_unique<AppConfig>(control::config());
     const esp_app_desc_t* app = esp_app_get_description();
+    char scaleTrace[220];
+    scale::describe(scaleTrace, sizeof scaleTrace);
     JsonWriter w;
     w.beginObject()
         .string("version", app->version)
@@ -415,6 +417,7 @@ esp_err_t getInfo(httpd_req_t* req) {
         .string("reset", system::resetReason())
         .boolean("ap", net.accessPoint)
         .boolean("authEnabled", config->auth.enabled)
+        .string("scale", scaleTrace)
         .beginArray("importNotes");
     for (const std::string& note : s_notes) w.string(nullptr, note);
     w.endArray().endObject();

@@ -32,12 +32,14 @@ constexpr char kNamespace[] = "silvia";
 constexpr const char* kConfigSlots[] = {"cfg_a", "cfg_b"};
 constexpr char kShots[] = "shots";
 constexpr char kNotes[] = "notes";
+constexpr char kWarmth[] = "warmth";
 constexpr uint16_t kConfigVersion = 1;
 constexpr uint16_t kShotsVersion = 1;
 constexpr uint32_t kMagic = 0x53494C56;
 
 constexpr TickType_t kQuiet = pdMS_TO_TICKS(2000);
 constexpr TickType_t kLongest = pdMS_TO_TICKS(10000);
+constexpr TickType_t kWarmthPeriod = pdMS_TO_TICKS(60000);
 constexpr TickType_t kRetryMax = pdMS_TO_TICKS(300000);
 
 constexpr uint32_t kConfigBit = 1;
@@ -171,6 +173,24 @@ void loadShots() {
     shot_log::restore(*log);
 }
 
+/// Boiler und Gruppe in Zehntelgrad in einem einzigen NVS-Eintrag: klein, unteilbar, wenig Verschleiss.
+Warmth loadWarmth() {
+    uint32_t packed = 0;
+    if (!s_nvs || nvs_get_u32(s_nvs, kWarmth, &packed) != ESP_OK) return {};
+    return {static_cast<float>(packed >> 16) / 10, static_cast<float>(packed & 0xffff) / 10};
+}
+
+/// Nur bei einer spuerbaren Aenderung; im Dauerbetrieb wird deshalb nichts geschrieben.
+void saveWarmth() {
+    constexpr float kChangeK = 0.5f;
+    static Warmth last;
+    const Warmth now = control::status().warmth;
+    if (!s_nvs || !std::isfinite(now.boilerC) || !std::isfinite(now.groupC)) return;
+    if (std::fabs(now.boilerC - last.boilerC) < kChangeK && std::fabs(now.groupC - last.groupC) < kChangeK) return;
+    const uint32_t packed = static_cast<uint32_t>(deci(now.boilerC)) << 16 | deci(now.groupC);
+    if (nvs_set_u32(s_nvs, kWarmth, packed) == ESP_OK && nvs_commit(s_nvs) == ESP_OK) last = now;
+}
+
 std::string joinNotes(const std::vector<std::string>& notes) {
     std::string text;
     for (const std::string& note : notes) text += note + '\n';
@@ -236,15 +256,23 @@ bool writePending(uint32_t bits) {
 void storeTask(void*) {
     TickType_t retry = kQuiet;
     uint32_t pending = 0;
+    TickType_t warmthAt = xTaskGetTickCount();
     for (;;) {
         uint32_t bits = 0;
-        xTaskNotifyWait(0, UINT32_MAX, &bits, pending ? retry : portMAX_DELAY);
+        xTaskNotifyWait(0, UINT32_MAX, &bits, pending ? retry : kWarmthPeriod);
+        if (xTaskGetTickCount() - warmthAt >= kWarmthPeriod) {
+            warmthAt = xTaskGetTickCount();
+            xSemaphoreTake(s_writing, portMAX_DELAY);
+            saveWarmth();
+            xSemaphoreGive(s_writing);
+        }
         pending |= bits;
         // Ruhe abwarten, aber hoechstens zehn Sekunden.
         const TickType_t first = xTaskGetTickCount();
         while (bits && xTaskGetTickCount() - first < kLongest && xTaskNotifyWait(0, UINT32_MAX, &bits, kQuiet) == pdTRUE) {
             pending |= bits;
         }
+        if (pending == 0) continue;
         if (writePending(pending)) {
             pending = 0;
             retry = kQuiet;
@@ -270,6 +298,7 @@ Boot load() {
         importOldFirmware(boot);
     }
     loadShots();
+    boot.warmth = loadWarmth();
     return boot;
 }
 
@@ -287,6 +316,9 @@ void shotsChanged() {
 
 void flush() {
     writePending(kConfigBit | kShotsBit);
+    xSemaphoreTake(s_writing, portMAX_DELAY);
+    saveWarmth();
+    xSemaphoreGive(s_writing);
 }
 
 bool flushConfig() {

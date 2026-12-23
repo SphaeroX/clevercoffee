@@ -118,8 +118,9 @@ void testHardwareChange() {
 int main() {
     AppConfig config;
     config.machine.hw.confirmed = true;
-    control::begin(config, false);
+    control::begin(config, false, Warmth{85, 83});
     for (int i = 0; i < 10; ++i) fake::cycle();   // Schalterstellungen gelten erst nach fuenf Schritten
+    CHECK(control::status().warmth.groupC > 82.9f && control::status().warmth.groupC < 83.2f);   // gemerkter Stand
     testHardwareChange();
     std::printf("Regeltask: %d Pruefungen, %d Fehler\n", s_checks, s_failed);
     return s_failed ? 1 : 0;

@@ -99,7 +99,9 @@ Netzstecker ziehen, USB anschließen und die Sicherung zurückspielen:
 
 Die Lampe hängt fest an der Heizung. Das Blinken nutzt deshalb nur die Leistung, die zum Warmhalten ohnehin nötig ist.
 
-„Bereit“ heißt: Boiler **und** Brühgruppe sind warm. Der Boiler braucht nur wenige Minuten, die schwere Gruppe nach der Simulation etwa eine Viertelstunde. Die Gruppe hat keinen Sensor, ihre Temperatur ist berechnet. Unter *Einstellungen → Aufheizen* lässt sich das an die eigene Maschine anpassen.
+„Bereit“ heißt: Boiler **und** Brühgruppe sind warm. Der Boiler braucht nur wenige Minuten, die schwere Gruppe nach der Simulation etwa eine Viertelstunde. Die Gruppe hat keinen Sensor, ihre Temperatur ist berechnet. Unter *Einstellungen → Aufheizen* lässt sich das an die eigene Maschine anpassen, ebenso die Toleranz für „Bereit“ (Standard ±0,5 °C).
+
+Boiler- und Gruppentemperatur werden im Betrieb höchstens einmal pro Minute gespeichert. Nach dem Einschalten rechnet die Maschine aus der Abkühlung des Boilers zurück, wie warm die Gruppe noch ist. Nach einer kurzen Pause ist sie deshalb viel schneller „Bereit“.
 
 ### Temperatur nach Bohne
 

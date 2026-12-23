@@ -42,9 +42,9 @@ function defaultSettings() {
       { name: '<b>Napoli</b> & Söhne', species: 1, roast: 2, temp: 89, preinfuse: 0, pause: 0, target: 25, targetWeight: 0 },
     ],
     activeBean: 0,
-    pid: { kp: 6.2, ti: 52, td: 11.5 },
+    pid: { kp: 6, ti: 280, td: 20 },
     plant: { valid: false, gain: 0.0045, delay: 8, loss: 0.0005, ambient: 22 },
-    sensorOffset: 0, steamTemp: 120, brewBoost: 45, warmupBoost: 0, groupTau: 6, coast: 10,
+    sensorOffset: 0, steamTemp: 120, brewBoost: 45, warmupBoost: 0, groupTau: 6, coast: 30, readyBand: 0.5,
     lamp: 2, powerOn: 0, standbyEnabled: true, standbyMin: 35,
     scale: { enabled: true, autoTare: true, timer: true, drip: 2, name: 'BOOKOO_SC 123456', address: 'c4:be:84:00:11:22' },
     backflush: { cycles: 5, fill: 5, flush: 10 }, hostname: 'silvia',
@@ -395,7 +395,7 @@ const settingsJson = () => ({
 
 const RANGES = {
   'pid.kp': [0.5, 60], 'pid.ti': [5, 1000], 'pid.td': [0, 60], sensorOffset: [0, 20], steamTemp: [110, 135], brewBoost: [0, 100],
-  warmupBoost: [0, 8], groupTau: [1, 30], coast: [2, 40], lamp: [0, 2], powerOn: [0, 2], standbyMin: [1, 240], 'scale.drip': [0, 10],
+  warmupBoost: [0, 8], groupTau: [1, 30], coast: [2, 40], readyBand: [0.2, 2], lamp: [0, 2], powerOn: [0, 2], standbyMin: [1, 240], 'scale.drip': [0, 10],
   'backflush.cycles': [1, 20], 'backflush.fill': [2, 15], 'backflush.flush': [3, 30], 'hw.sensor': [0, 1],
 };
 
@@ -500,7 +500,7 @@ async function handle(req, res) {
       case '/api/info': return send({
         version: '1.0.0', idf: 'v6.1', uptimeS: Math.floor((Date.now() - sim.bootAt) / 1000), heapFree: 142336, ip: '192.168.1.57', ssid: 'Heimnetz',
         rssi: -61, hostname: settings.hostname, reset: 'Eingeschaltet', ap: sim.state === 'unconfigured', authEnabled: auth.enabled,
-        importNotes: ['PID-Werte übernommen: Kp 62 wurde zu 6,2 %/K, Tn 52 s, Tv 11,5 s.', 'MQTT war eingeschaltet und wird nicht mehr unterstützt.', 'Die Heizpause zu Beginn des Bezugs entfällt. Stattdessen heizt die Maschine beim Bezug vor.'],
+        scale: 'Bookoo, Signal -72 dBm, Pakete 1234, zuletzt 030b', importNotes: ['PID-Werte übernommen: Kp 62 wurde zu 6,2 %/K, Tn 52 s, Tv 11,5 s.', 'MQTT war eingeschaltet und wird nicht mehr unterstützt.', 'Die Heizpause zu Beginn des Bezugs entfällt. Stattdessen heizt die Maschine beim Bezug vor.'],
       });
       case '/api/wifi/scan':
         await new Promise((r) => setTimeout(r, 1500));

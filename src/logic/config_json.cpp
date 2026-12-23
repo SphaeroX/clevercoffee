@@ -115,6 +115,7 @@ std::string write(const AppConfig& c, bool stored) {
         .number("warmupBoost", s.warmupBoostC)
         .number("groupTau", s.groupTauMin)
         .number("coast", s.coastS)
+        .number("readyBand", s.readyBandK)
         .integer("lamp", static_cast<int>(s.lamp))
         .integer("powerOn", static_cast<int>(s.powerOn))
         .boolean("standbyEnabled", s.standbyEnabled)
@@ -172,7 +173,7 @@ class Reader {
     void read(const cJSON* root) {
         if (!object(root, "",
                     {"hw", "beans", "activeBean", "pid", "plant", "sensorOffset", "steamTemp", "brewBoost", "warmupBoost",
-                     "groupTau", "coast", "lamp", "powerOn", "standbyEnabled", "standbyMin", "scale", "backflush",
+                     "groupTau", "coast", "readyBand", "lamp", "powerOn", "standbyEnabled", "standbyMin", "scale", "backflush",
                      "hostname", "limits"})) {
             return;
         }
@@ -202,6 +203,7 @@ class Reader {
         number(root, "warmupBoost", s_.warmupBoostC);
         number(root, "groupTau", s_.groupTauMin);
         number(root, "coast", s_.coastS);
+        number(root, "readyBand", s_.readyBandK);
         enumeration(root, "lamp", s_.lamp, 2);
         enumeration(root, "powerOn", s_.powerOn, 2);
         boolean(root, "standbyEnabled", s_.standbyEnabled);

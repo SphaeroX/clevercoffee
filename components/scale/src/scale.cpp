@@ -16,6 +16,7 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 
+#include <cstdio>
 #include <cstring>
 
 namespace silvia::scale {
@@ -40,8 +41,31 @@ struct Shared {
     uint8_t orderCount = 0;
 };
 
+/// Nur zur Fehlersuche; geschrieben von der NimBLE-Task, gelesen unter `lock`.
+struct Trace {
+    int8_t rssi = 0;             // letzte Anzeige der Waage, 0 = nie gehoert
+    uint16_t connects = 0;
+    uint16_t failedConnects = 0;
+    uint32_t packets = 0;        // Benachrichtigungen seit dem letzten Verbinden
+    uint32_t foreign = 0;        // davon von einem anderen Merkmal
+    int reason = 0;              // letzter Trenngrund, 0 = keiner
+    uint8_t type = 0;
+    uint16_t notifyHandle = 0;
+    uint16_t cccdHandle = 0;
+    uint16_t mtu = 0;            // ausgehandelt, 0 = nie
+    uint8_t head[20] = {};       // Anfang des letzten Pakets
+    uint8_t headLen = 0;
+};
+
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 Shared shared;
+Trace trace;
+
+template <class Change> void note(Change change) {
+    portENTER_CRITICAL(&lock);
+    change(trace);
+    portEXIT_CRITICAL(&lock);
+}
 
 int onGapEvent(ble_gap_event* event, void*);
 
@@ -79,7 +103,10 @@ class NimbleRadio final : public Radio {
         serviceCount = 0;
         cccdHandle = 0;
         cccdPassed = false;
-        return check(ble_gattc_disc_all_svcs(connection, onService, nullptr), "Dienstsuche");
+        // Zuerst die Paketgroesse aushandeln; manche Waagen senden sonst keine Messwerte. Die Bookoo fragt selbst danach,
+        // dann meldet NimBLE hier BLE_HS_EALREADY und es geht gleich weiter.
+        if (check(ble_gattc_exchange_mtu(connection, onMtu, nullptr), "Paketgroesse")) return true;
+        return discover();
     }
 
     bool write(const Packet& packet) override {
@@ -103,6 +130,9 @@ class NimbleRadio final : public Radio {
     ProfileMatcher::Match match;
 
   private:
+    bool discover() { return check(ble_gattc_disc_all_svcs(connection, onService, nullptr), "Dienstsuche"); }
+
+    static int onMtu(uint16_t conn, const ble_gatt_error* error, uint16_t mtu, void*);
     static int onService(uint16_t conn, const ble_gatt_error* error, const ble_gatt_svc* service, void*);
     static int onCharacteristic(uint16_t conn, const ble_gatt_error* error, const ble_gatt_chr* chr, void*);
     static int onDescriptor(uint16_t conn, const ble_gatt_error* error, uint16_t, const ble_gatt_dsc* dsc, void*);
@@ -189,6 +219,13 @@ void onTick(ble_npl_event*) {
     ble_npl_callout_reset(&tickTimer, ble_npl_time_ms_to_ticks32(kTickMs));
 }
 
+int NimbleRadio::onMtu(uint16_t conn, const ble_gatt_error*, uint16_t, void*) {
+    if (conn != radio.connection) return BLE_HS_EDONE;
+    // Lehnt die Waage ab, gilt die Standardgroesse weiter.
+    if (!radio.discover()) session.onPrepareFailed(nowMs());
+    return 0;
+}
+
 int NimbleRadio::onService(uint16_t conn, const ble_gatt_error* error, const ble_gatt_svc* service, void*) {
     if (conn != radio.connection) return BLE_HS_EDONE;
     if (error->status == 0) {
@@ -239,6 +276,11 @@ int NimbleRadio::onDescriptor(uint16_t conn, const ble_gatt_error* error, uint16
         return 0;
     }
     static constexpr uint8_t kNotifyOn[2] = {1, 0};
+    note([](Trace& t) {
+        t.type = static_cast<uint8_t>(radio.match.type);
+        t.notifyHandle = radio.match.notifyHandle;
+        t.cccdHandle = radio.cccdHandle;
+    });
     if (error->status != BLE_HS_EDONE) {
         session.onPrepareFailed(nowMs());
     } else if (!radio.cccdHandle) {
@@ -267,6 +309,7 @@ void onAdvertisement(const ble_gap_disc_desc& d) {
     for (int i = 5; i >= 0; --i) address.mac = address.mac << 8 | d.addr.val[i];
     char name[24];
     advertisedName(d.data, d.length_data, name, sizeof name);
+    if (supportedName(name)) note([&](Trace& t) { t.rssi = d.rssi; });
     session.onAdvertisement(nowMs(), address, name);
 }
 
@@ -278,22 +321,38 @@ int onGapEvent(ble_gap_event* event, void*) {
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
             radio.connection = event->connect.conn_handle;
+            note([](Trace& t) {
+                ++t.connects;
+                t.packets = t.foreign = 0;
+                t.headLen = 0;
+            });
             session.onConnected(now);
         } else {
             radio.connection = BLE_HS_CONN_HANDLE_NONE;
+            note([](Trace& t) { ++t.failedConnects; });
             session.onConnectFailed(now);
         }
         break;
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(kTag, "Waage getrennt (%d)", event->disconnect.reason);
+        note([&](Trace& t) { t.reason = event->disconnect.reason; });
         radio.connection = BLE_HS_CONN_HANDLE_NONE;
         session.onDisconnected(now);
         break;
+    case BLE_GAP_EVENT_MTU: note([&](Trace& t) { t.mtu = event->mtu.value; }); return 0;
     case BLE_GAP_EVENT_NOTIFY_RX: {
-        if (event->notify_rx.conn_handle != radio.connection || event->notify_rx.attr_handle != radio.match.notifyHandle) return 0;
+        if (event->notify_rx.conn_handle != radio.connection) return 0;
         uint8_t data[64];
         uint16_t len = 0;
-        if (ble_hs_mbuf_to_flat(event->notify_rx.om, data, sizeof data, &len) != 0) return 0;
+        const bool whole = ble_hs_mbuf_to_flat(event->notify_rx.om, data, sizeof data, &len) == 0;
+        const bool ours = event->notify_rx.attr_handle == radio.match.notifyHandle;
+        note([&](Trace& t) {
+            ++t.packets;
+            if (!ours) ++t.foreign;
+            t.headLen = static_cast<uint8_t>(len < sizeof t.head ? len : sizeof t.head);
+            std::memcpy(t.head, data, t.headLen);
+        });
+        if (!whole || !ours) return 0;
         session.onData(now, data, len);
         break;
     }
@@ -376,6 +435,17 @@ Reading read() {
     // Der Messwert kann nach diesem Zeitpunkt nicht mehr juenger werden, die Differenz ist nie negativ.
     out.valid = out.link == Link::Connected && hasWeight && nowMs() - weightAt < kFreshMs;
     return out;
+}
+
+void describe(char* out, size_t size) {
+    portENTER_CRITICAL(&lock);
+    const Trace t = trace;
+    portEXIT_CRITICAL(&lock);
+    char head[2 * sizeof t.head + 1] = "";
+    for (int i = 0; i < t.headLen; ++i) std::snprintf(head + 2 * i, 3, "%02x", t.head[i]);
+    std::snprintf(out, size, "Signal %d dBm, verbunden %u, gescheitert %u, Typ %u, Merkmal %u/%u, MTU %u, Pakete %lu (fremd %lu), zuletzt %s, Trenngrund %d",
+                  t.rssi, t.connects, t.failedConnects, t.type, t.notifyHandle, t.cccdHandle, t.mtu, static_cast<unsigned long>(t.packets),
+                  static_cast<unsigned long>(t.foreign), head[0] ? head : "-", t.reason);
 }
 
 void tare() { order(Order::Tare); }

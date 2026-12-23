@@ -10,6 +10,11 @@
 - [x] Aufheizen und Regelung optimieren: „Heizung früher abschalten“ 10 → 30 s, Kp 6 / Ti 280 / Td 20
       (aus einem Modell, das an die Messdaten vom 23.12.2026 angepasst ist; vorher Spitze 101 °C statt 93 °C)
 - [x] Gemessene Werte als Standard in die Firmware übernehmen
+- [x] Neue Firmware flashen: gemerkter Wärmestand, dosiertes Nachheizen, Toleranz für „Bereit“, Waage
+- [x] Waage: Die Bookoo fragt nach dem Verbinden nach der Paketgröße, die Firmware antwortete nicht.
+      Behoben, liefert stabil etwa 10 Messwerte pro Sekunde
+- [x] Bezug mit Waage: Stopp nach Gewicht trifft (23.12.2026: 38,2 g bei Ziel 38 g in 26,8 s)
+- [x] Dampf: ohne Überschwingen auf 120 °C, bereit nach gut 1,5 min
 - [ ] Kaltstart wiederholen und prüfen, ob das Überschwingen weg ist
 
 ## Wenn alles eingerichtet ist

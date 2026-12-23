@@ -189,7 +189,8 @@ bool patch(AppConfig& c, const std::string& text, std::string* error = nullptr) 
 void testSettings() {
     AppConfig c;
     CHECK(patch(c, "{}"));
-    CHECK(patch(c, R"({"steamTemp":125,"pid":{"kp":7.5},"scale":{"drip":1.5},"lamp":1})"));
+    CHECK(patch(c, R"({"steamTemp":125,"readyBand":0.8,"pid":{"kp":7.5},"scale":{"drip":1.5},"lamp":1})"));
+    CHECK(near(c.machine.readyBandK, 0.8f) && !patch(c, R"({"readyBand":3})"));
     CHECK(near(c.machine.steamTempC, 125) && near(c.machine.pid.kp, 7.5f) && near(c.machine.pid.ti, Settings{}.pid.ti));
     CHECK(near(c.machine.scale.dripG, 1.5f) && c.machine.scale.autoTare && c.machine.lamp == LampMode::Once);
 

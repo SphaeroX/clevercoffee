@@ -11,6 +11,7 @@ constexpr float kCoastMin = 2;
 constexpr float kCoastMax = 40;
 constexpr float kCoastTimeoutS = 45;
 constexpr float kLearnTimeoutS = 90;
+constexpr float kEarlyGain = 1.2f;     // anfangs heizt der Boiler allein, ohne Verluste an die Gruppe
 } // namespace
 
 void HeatUp::begin(float tempC, float setC) {
@@ -18,16 +19,18 @@ void HeatUp::begin(float tempC, float setC) {
     phase_ = needed(tempC, setC) ? Phase::Full : Phase::Done;
     learning_ = gap >= kColdStartK;
     learned_ = false;
-    pipeline_ = 0;
+    startC_ = tempC;
+    heatedS_ = 0;
     sinceCutS_ = 0;
 }
 
 float HeatUp::step(const Input& in) {
     if (phase_ == Phase::Full) {
-        // Bei kurzem Nachheizen zeigt der Sensor die Steigung noch nicht; das Modell schon.
-        pipeline_ += (80 * in.gain - pipeline_) * in.dtS / (in.coastS + in.dtS);
-        const float slope = std::max(in.slope, pipeline_);
-        if (in.tempC + slope * in.coastS < in.setC) {
+        // Bei kurzem Nachheizen zeigt der Sensor die Steigung noch nicht; dann zaehlt die Waerme, die schon
+        // im Boiler steckt, aber noch nicht gemessen ist.
+        const float unseen = 100 * in.gain * std::min(kEarlyGain * heatedS_, in.delayS) - std::max(in.tempC - startC_, 0.0f);
+        heatedS_ += in.dtS;
+        if (in.tempC + std::max(in.slope * in.coastS, unseen) < in.setC) {
             return 100;
         }
         phase_ = Phase::Coast;
@@ -41,7 +44,7 @@ float HeatUp::step(const Input& in) {
     sinceCutS_ += in.dtS;
     watchPeak(in);
     if (phase_ == Phase::Coast) {
-        const bool flat = sinceCutS_ > 5 && in.slope < 0.03f;
+        const bool flat = sinceCutS_ > in.coastS && in.slope < 0.03f;
         if (flat || in.tempC > in.setC + 0.3f || sinceCutS_ > kCoastTimeoutS) {
             phase_ = Phase::Done;
         }

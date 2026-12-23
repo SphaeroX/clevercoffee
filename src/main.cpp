@@ -59,7 +59,7 @@ extern "C" void app_main() {
     outputs::begin(hw);
     sensor::begin(hw.sensor);
     vTaskDelay(pdMS_TO_TICKS(60));   // Schalterstellungen sind danach entprellt bekannt
-    control::begin(boot->config, system::freshPowerOn());
+    control::begin(boot->config, system::freshPowerOn(), boot->warmth);
     store::begin();
     ESP_LOGI(kTag, "Regelung laeuft, Neustartgrund: %s", system::resetReason());
 

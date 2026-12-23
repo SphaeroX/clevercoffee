@@ -1,6 +1,8 @@
 // Geschlossener Regelkreis an neun Streckenvarianten.
 #include "rig.h"
 
+#include "core/group.h"
+
 #include "core/heatup.h"
 
 namespace {
@@ -75,6 +77,91 @@ TEST(factoryDefaultsFitTheRealMachine) {
     warm.boot();
     warm.cmd(Command::PowerOn);
     CHECK_LE(watch(warm, 900).hi - 93, 1.5);
+}
+
+TEST(rememberedWarmthShortensRestart) {
+    // Eine halbe Stunde an, dann unterschiedlich lange aus. Die gemerkte Gruppe verkuerzt das Warten,
+    // darf aber nie waermer geschaetzt werden, als sie nach der Pause sein kann.
+    Rig before(factorySettings(), realSilvia());
+    before.boot();
+    before.cmd(Command::PowerOn);
+    before.run(1750);
+    const Warmth last = before.st().warmth;
+    float previous = 0;
+    for (const double pauseMin : {0.5, 7.0, 30.0, 600.0}) {
+        Plant cooled = before.plant;
+        for (int i = 0; i < pauseMin * 300; ++i) {
+            cooled.step(0.2, 0, 0, false, 0);
+        }
+        float readyS[2] = {}, group = 0;
+        for (const bool remembered : {false, true}) {
+            Rig r(factorySettings(), realSilvia());
+            r.plant = cooled;
+            if (remembered) {
+                r.machine.recall(last);
+            }
+            r.boot();
+            group = r.st().groupC;
+            const uint32_t t0 = r.now;
+            r.cmd(Command::PowerOn);
+            const float peak = watch(r, 60).hi;
+            CHECK(r.runUntil([&] { return r.is(State::Ready); }, 1500));
+            readyS[remembered] = (r.now - t0) / 1000.0f;
+            CHECK_LE(std::max(peak, watch(r, 200).hi) - 93, 3);
+        }
+        std::printf("  %.1f min aus: bereit nach %.0f s statt %.0f s\n", pauseMin, readyS[1], readyS[0]);
+        CHECK_LE(group, last.groupC + 0.1);
+        CHECK_LE(readyS[1], readyS[0] + 5);
+        CHECK_LE(previous, readyS[1] + 1);
+        previous = readyS[1];
+        if (pauseMin < 1) CHECK_LE(readyS[1], 90);
+        if (pauseMin == 7) CHECK_LE(readyS[1], 0.7 * readyS[0]);
+    }
+}
+
+TEST(uselessWarmthIsIgnored) {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    for (const Warmth& last : {Warmth{}, Warmth{nan, 80}, Warmth{93, 0}, Warmth{500, 90}, Warmth{-3, 20}}) {
+        CHECK(std::isnan(groupAfterPause(last, 60, PlantModel{}, 6)));
+    }
+    CHECK_NEAR(groupAfterPause({93, 88}, 95, PlantModel{}, 6), 88, 0.01);   // Boiler inzwischen waermer
+    CHECK_NEAR(groupAfterPause({93, 88}, 15, PlantModel{}, 6), 22, 1);      // kaelter als die Umgebung: endet
+}
+
+TEST(shortReheatHardlyOvershoots) {
+    for (const float gap : {8.5f, 10.0f, 13.0f}) {
+        Rig r(factorySettings(), realSilvia());
+        for (int i = 0; i < 1500; ++i) {
+            r.plant.boilerC = 93 - gap;
+            r.plant.groupC = 87 - gap;
+            r.plant.step(0.2, 0, 0, false, 0);
+        }
+        r.machine.recall({93 - gap, 87 - gap});
+        r.boot();
+        r.cmd(Command::PowerOn);
+        CHECK_LE(watch(r, 600).hi - 93, 1.5);
+    }
+}
+
+TEST(readyToleranceIsAdjustable) {
+    for (const float band : {0.2f, 0.5f, 2.0f}) {
+        Settings s = factorySettings();
+        s.readyBandK = band;
+        Rig r(s, realSilvia());
+        r.boot();
+        r.cmd(Command::PowerOn);
+        CHECK(r.runUntil([&] { return r.is(State::Ready); }, 1500));
+        CHECK_LE(std::fabs(r.st().tempC - 93), band + 0.01);
+        Settings moved = s;
+        moved.beans[0].tempC = 93 + band + 0.3f;   // innerhalb der Haltegrenze: bleibt bereit
+        r.machine.updateSettings(moved);
+        r.run(5);
+        CHECK(r.is(State::Ready));
+        moved.beans[0].tempC = 93 + band + 2.2f;
+        r.machine.updateSettings(moved);
+        r.run(1);
+        CHECK(!r.is(State::Ready));
+    }
 }
 
 TEST(badCoastValuesConverge) {

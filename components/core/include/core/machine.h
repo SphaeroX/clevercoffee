@@ -24,6 +24,8 @@ class Machine {
 
     /// allowAutoStart=false nach Absturz/Watchdog-Reset: bleibt im Standby.
     void begin(uint32_t nowMs, bool allowAutoStart);
+    /// Waermestand vor dem Ausschalten, vor dem ersten step().
+    void recall(const Warmth& last);
     Outputs step(const Inputs& in, uint32_t nowMs);
     /// false = im aktuellen Zustand nicht erlaubt.
     bool command(Command cmd, uint32_t nowMs);

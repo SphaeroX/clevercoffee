@@ -73,6 +73,12 @@ struct ScaleConfig {
 enum class LampMode : uint8_t { Off = 0, Once = 1, Continuous = 2 };
 enum class PowerOn : uint8_t { Standby = 0, Heat = 1, Restore = 2 };
 
+/// Waermestand der Maschine; wird gespeichert, um nach dem Einschalten die Gruppe richtig einzuschaetzen.
+struct Warmth {
+    float boilerC = std::numeric_limits<float>::quiet_NaN();
+    float groupC = std::numeric_limits<float>::quiet_NaN();
+};
+
 constexpr float kMaxDelayS = 45;     // groesste zulaessige Verzoegerung der Strecke
 
 struct Settings {
@@ -89,6 +95,7 @@ struct Settings {
     float warmupBoostC = 0;       // Boiler beim Durchwaermen so viel waermer fahren
     float groupTauMin = 6;        // Zeitkonstante der Bruehgruppe
     float coastS = 30;            // gelernte Vorhaltezeit beim Aufheizen
+    float readyBandK = 0.5f;      // "Bereit" bis zu dieser Abweichung vom Sollwert
 
     LampMode lamp = LampMode::Continuous;
     PowerOn powerOn = PowerOn::Standby;
@@ -168,6 +175,7 @@ struct Status {
     float setC = 0;           // aktueller Regel-Sollwert, 0 = Maschine aus
     float brewSetC = 0;       // Sollwert der aktiven Bohne
     float groupC = 0;         // GESCHAETZTE Temperatur der Bruehgruppe
+    Warmth warmth;            // zum Speichern, NaN vor dem ersten Messwert
     float heaterPct = 0;
     float p = 0, i = 0, d = 0, ff = 0;
     bool on = false;

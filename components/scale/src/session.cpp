@@ -17,6 +17,7 @@ constexpr uint32_t kFirstWeightMs = 10000;
 constexpr uint32_t kCommandMaxAgeMs = 2000;
 constexpr uint32_t kRetryMinMs = 1000;
 constexpr uint32_t kRetryMaxMs = 30000;
+constexpr uint32_t kRetryKnownMs = 5000;     // gemerkte Waage: nicht lange warten lassen
 constexpr uint32_t kRetryAfterLossMs = 250;
 constexpr uint32_t kForgetMs = 30000;
 constexpr uint32_t kFarewellMs = 500;
@@ -65,7 +66,8 @@ void Session::waitAndRetry(uint32_t now) {
         failures_ = 0;
     } else {
         wait_ = kRetryMinMs << failures_;
-        if (wait_ > kRetryMaxMs) wait_ = kRetryMaxMs;
+        const uint32_t longest = preferred_ != 0 ? kRetryKnownMs : kRetryMaxMs;
+        if (wait_ > longest) wait_ = longest;
         if (failures_ < 5) ++failures_;
         if (preferred_ == 0 && avoid_ != peer_.mac) { // anderen Waagen eine Chance geben
             avoid_ = peer_.mac;
@@ -302,7 +304,7 @@ void Session::onPrepareFailed(uint32_t now) {
 void Session::onData(uint32_t now, const uint8_t* data, size_t len) {
     if (state_ != State::Online) return;
     const Decoded decoded = decoder_.feed(data, len);
-    if (decoded.frame) frameAt_ = now;
+    frameAt_ = now;   // auch Unbekanntes ist ein Lebenszeichen; ohne Gewicht endet es nach kFirstWeightMs
     if (!decoded.weight) return;
     grams_ = decoded.grams;
     weightAt_ = now;

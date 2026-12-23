@@ -95,7 +95,7 @@ Fehler: passender Statuscode und `{"error":"Text auf Deutsch"}`.
 | POST | `/api/cmd` | `{"cmd":"..."}` |
 | GET | `/api/history` | `{"dt":2,"temp":[..],"set":[..],"power":[..]}`, ältester Wert zuerst, höchstens 900 |
 | GET | `/api/shots` | `{"shots":[{"seq","time","seconds","startC","minC","setC","grams","bean"}]}`, neuester zuerst, höchstens 30 |
-| GET | `/api/info` | `{"version","idf","uptimeS","heapFree","ip","ssid","rssi","hostname","reset","ap","authEnabled","importNotes":[..]}` |
+| GET | `/api/info` | `{"version","idf","uptimeS","heapFree","ip","ssid","rssi","hostname","reset","ap","authEnabled","scale","importNotes":[..]}` |
 | GET | `/api/wifi/scan` | `{"networks":[{"ssid","rssi","secure"}]}` |
 | POST | `/api/wifi` | `{"ssid","password"}`; die Antwort kommt noch über das alte Netz, danach Neustart |
 | POST | `/api/auth` | `{"enabled","username","password"}` |
@@ -128,7 +128,7 @@ Befehle: `on`, `off`, `steam_on`, `steam_off`, `backflush_start`, `backflush_sto
  "beans":[{"name":"Meine Bohne","species":0,"roast":1,"temp":0,"effectiveTemp":93,"preinfuse":0,"pause":0,"target":0,"targetWeight":0}],
  "activeBean":0,"pid":{"kp":6,"ti":280,"td":20},
  "plant":{"valid":true,"gain":0.00419,"delay":38.7,"loss":0.000237,"ambient":22},
- "sensorOffset":0,"steamTemp":120,"brewBoost":45,"warmupBoost":0,"groupTau":6,"coast":30,
+ "sensorOffset":0,"steamTemp":120,"brewBoost":45,"warmupBoost":0,"groupTau":6,"coast":30,"readyBand":0.5,
  "lamp":2,"powerOn":0,"standbyEnabled":true,"standbyMin":35,
  "scale":{"enabled":true,"autoTare":true,"timer":true,"drip":2.0,"name":"","address":""},
  "backflush":{"cycles":5,"fill":5,"flush":10},"hostname":"silvia",

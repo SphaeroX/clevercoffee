@@ -16,7 +16,8 @@ enum class Result : uint8_t {
 };
 
 /// Startet die Regelung. allowAutoStart=false laesst die Maschine im Standby.
-void begin(const AppConfig& config, bool allowAutoStart);
+/// `last`: Waermestand vor dem Ausschalten, NaN = unbekannt.
+void begin(const AppConfig& config, bool allowAutoStart, const Warmth& last = {});
 
 Status status();
 

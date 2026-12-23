@@ -11,6 +11,7 @@ namespace silvia::store {
 struct Boot {
     AppConfig config;
     std::vector<std::string> notes;
+    Warmth warmth;   // Stand kurz vor dem letzten Ausschalten, sonst NaN
 };
 
 /// Oeffnet NVS, laedt Einstellungen und Bezuege. Ohne gespeicherte Einstellungen

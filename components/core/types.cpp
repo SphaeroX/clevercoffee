@@ -95,6 +95,7 @@ bool sanitize(Settings& s) {
     changed |= fix(s.warmupBoostC, 0, 8, def.warmupBoostC);
     changed |= fix(s.groupTauMin, 1, 30, def.groupTauMin);
     changed |= fix(s.coastS, 2, 40, def.coastS);
+    changed |= fix(s.readyBandK, 0.2f, 2, def.readyBandK);
 
     changed |= fixEnum(s.lamp, LampMode::Continuous, def.lamp);
     changed |= fixEnum(s.powerOn, PowerOn::Restore, def.powerOn);

@@ -6,12 +6,11 @@
 namespace silvia {
 
 namespace {
-constexpr float kReadyBandK = 0.5f;
-constexpr float kReadyLeaveK = 1.0f;
+constexpr float kReadyLeaveK = 0.5f;    // zusaetzlich zur eingestellten Toleranz
 constexpr float kReadySlope = 0.04f;
 constexpr float kReadyDwellS = 10;
 constexpr float kReadyLeaveS = 3;
-constexpr float kReadyLostK = 2;
+constexpr float kReadyLostK = 1.5f;     // ebenso
 constexpr float kGroupReadyK = 5;
 constexpr float kGroupLeaveK = 8;
 constexpr float kSteamBandK = 3;
@@ -62,7 +61,8 @@ void Thermal::measure(bool valid, float rawC, bool waterFlowing, float dtS) {
     invalidS_ = 0;
     estimator_.update(rawC, dtS);
     if (!group_.started()) {
-        group_.init(brewC(), settings_.plant.ambient);
+        group_.init(brewC(), settings_.plant.ambient,
+                    groupAfterPause(last_, brewC(), settings_.plant, settings_.groupTauMin));
         startedWarm_ = true;
     }
     startedWarm_ = startedWarm_ && brewC() >= brewSetC() - kWarmStartK;
@@ -105,7 +105,7 @@ float Thermal::brew(bool drawing, bool pumping, float dtS) {
 
     const bool byHeatUp = heatingUp();
     const float coast = std::clamp(hold + learnedIntegral_, 0.0f, 100.0f);
-    float out = brewHeat_.step({temp, slope, set, coast, settings_.plant.gain, settings_.coastS, dtS});
+    float out = brewHeat_.step({temp, slope, set, coast, settings_.plant.gain, settings_.coastS, settings_.plant.delay, dtS});
     if (byHeatUp) {
         terms_.ff = out;
         if (!heatingUp()) {
@@ -150,7 +150,7 @@ float Thermal::steam(float dtS) {
     }
     if (steamHeat_.phase() != HeatUp::Phase::Done) {
         const float out =
-            steamHeat_.step({temp, estimator_.slope(), set, hold, settings_.plant.gain, settings_.coastS, dtS});
+            steamHeat_.step({temp, estimator_.slope(), set, hold, settings_.plant.gain, settings_.coastS, settings_.plant.delay, dtS});
         if (steamHeat_.phase() == HeatUp::Phase::Done) {
             steamPid_.reset(set, learnedIntegral_);
         }
@@ -175,16 +175,17 @@ void Thermal::clearReady() {
 
 void Thermal::updateBrewReady(float dtS) {
     const float error = std::fabs(estimator_.temp() - boilerSetRawC());
+    const float band = settings_.readyBandK;
     if (ready_) {
-        const bool outside = error > kReadyLeaveK || groupGapC() > kGroupLeaveK;
+        const bool outside = error > band + kReadyLeaveK || groupGapC() > kGroupLeaveK;
         unreadyS_ = outside ? unreadyS_ + dtS : 0;
-        if (unreadyS_ > kReadyLeaveS || error > kReadyLostK) {
+        if (unreadyS_ > kReadyLeaveS || error > band + kReadyLostK) {
             clearReady();
         }
         return;
     }
     const bool inside =
-        !heatingUp() && error <= kReadyBandK && std::fabs(slope()) <= kReadySlope && groupGapC() <= kGroupReadyK;
+        !heatingUp() && error <= band && std::fabs(slope()) <= kReadySlope && groupGapC() <= kGroupReadyK;
     readyS_ = inside ? readyS_ + dtS : 0;
     ready_ = readyS_ >= kReadyDwellS;
 }

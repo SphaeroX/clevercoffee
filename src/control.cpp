@@ -61,7 +61,8 @@ bool busyState(State state) {
 /// Lebt nur in der Regeltask.
 class Controller {
   public:
-    Controller(const AppConfig& config, bool allowAutoStart) : config_(config), machine_(config.machine) {
+    Controller(const AppConfig& config, bool allowAutoStart, const Warmth& last) : config_(config), machine_(config.machine) {
+        machine_.recall(last);
         machine_.begin(nowMs(), allowAutoStart);
         scale::setPreferred(config.machine.scale.address);
     }
@@ -225,11 +226,12 @@ class Controller {
 
 struct StartArgs {
     bool allowAutoStart;
+    Warmth last;
 } s_start;
 
 void controlTask(void*) {
     ESP_ERROR_CHECK(esp_task_wdt_add(nullptr));
-    static Controller controller(s_config, s_start.allowAutoStart);
+    static Controller controller(s_config, s_start.allowAutoStart, s_start.last);
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         const int64_t begin = esp_timer_get_time();
@@ -276,10 +278,10 @@ Result askToHold(Request request, const AppConfig* proposal = nullptr) {
 
 } // namespace
 
-void begin(const AppConfig& config, bool allowAutoStart) {
+void begin(const AppConfig& config, bool allowAutoStart, const Warmth& last) {
     s_config = config;
     s_revision = esp_random();   // eine offene Seite erkennt so auch einen schnellen Neustart
-    s_start = {allowAutoStart};
+    s_start = {allowAutoStart, last};
     s_requests = xQueueCreate(4, sizeof(Request));
     s_replies = xQueueCreate(1, sizeof(Reply));
     s_caller = xSemaphoreCreateMutex();

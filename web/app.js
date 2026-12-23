@@ -1301,7 +1301,7 @@ function systemPage() {
 function systemFacts() {
   const up = info.uptimeS;
   const facts = [['Version', info.version], ['ESP-IDF', info.idf], ['Läuft seit', up > 86400 ? `${Math.floor(up / 86400)} Tagen` : up > 3600 ? `${Math.floor(up / 3600)} h ${Math.floor(up % 3600 / 60)} min` : `${Math.floor(up / 60)} min`],
-    ['Letzter Start', info.reset], ['Freier Speicher', `${num(info.heapFree / 1024, 0)} KB`], ['Adresse', info.ip], ['Name', `${info.hostname}.local`]];
+    ['Letzter Start', info.reset], ['Freier Speicher', `${num(info.heapFree / 1024, 0)} KB`], ['Adresse', info.ip], ['Name', `${info.hostname}.local`], ['Waage', info.scale]];
   return [
     h('dl', { class: 'facts' }, facts.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, String(v))])),
     info.importNotes.length > 0 && h('div', null, h('h2', null, 'Aus der alten Firmware übernommen'), h('ul', { class: 'bullets' }, info.importNotes.map((n) => h('li', null, n)))),
@@ -1313,6 +1313,7 @@ const PAGES = {
   aufheizen: ['Aufheizen', () => settings.warmupBoost ? `+${short(settings.warmupBoost)} K` : '', () => [
     h('p', null, 'Der Boiler ist in wenigen Minuten heiß, die schwere Brühgruppe braucht länger. „Bereit“ erscheint erst, wenn beide so weit sind.'),
     h('div', { class: 'fields' },
+      N('readyBand', { label: 'Toleranz für „Bereit“', unit: 'K', min: 0.2, max: 2, by: 0.1, help: 'So weit darf die Temperatur nach oben und unten vom Ziel abweichen, damit „Bereit“ erscheint und die Lampe blinkt. Bei 0,5 und einem Ziel von 94 °C also von 93,5 bis 94,5 °C.' }),
       N('warmupBoost', { label: 'Beim Durchwärmen heißer fahren', unit: 'K', min: 0, max: 8, by: 0.5, help: 'Der Boiler läuft in dieser Zeit wärmer als nötig, damit die Brühgruppe schneller warm wird. 0 schaltet das ab.' }),
       N('groupTau', { label: 'Trägheit der Brühgruppe', unit: 'min', min: 1, max: 30, by: 0.5, help: 'Die Gruppe hat keinen Sensor, ihre Temperatur wird berechnet. Ist der erste Kaffee zu sauer, obwohl „Bereit“ angezeigt wird, höher stellen.' }),
       N('coast', { label: 'Heizung früher abschalten', unit: 's', min: 2, max: 40, by: 1, help: 'So lange steigt die Temperatur nach dem Abschalten noch weiter. Die Maschine lernt den Wert bei jedem Kaltstart selbst.' }))]],

@@ -12,6 +12,7 @@ class HeatUp {
         float holdPct;       // Leistung waehrend des Ausrollens
         float gain;          // K/s je Prozent
         float coastS;
+        float delayS;        // gemessene Verzoegerung der Strecke
         float dtS;
     };
 
@@ -35,7 +36,8 @@ class HeatUp {
 
     float startBelowK_;
     Phase phase_ = Phase::Done;
-    float pipeline_ = 0;     // unterwegs befindliche Steigung, vom Sensor noch nicht gezeigt
+    float startC_ = 0;
+    float heatedS_ = 0;
     float sinceCutS_ = 0;
     bool learning_ = false;
     bool learned_ = false;

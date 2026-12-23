@@ -323,6 +323,16 @@ Decoded Decoder::feed(const uint8_t* data, size_t len) {
             return out;
         }
         break;
+    case Type::Bookoo:
+        // Ein ganzes Gewichtspaket je Benachrichtigung zaehlt auch mit falscher Pruefsumme: Uebertragungsfehler
+        // faengt schon Bluetooth ab, und nicht jede Waagenfirmware rechnet die Summe wie beschrieben.
+        if (len == kBookooFrame && data[0] == 0x03 && data[1] == 0x0b) {
+            len_ = 0;
+            out.frame = true;
+            bookooWeight(data, out);
+            return out;
+        }
+        break;
     default: break;
     }
 

@@ -19,6 +19,11 @@ class Thermal {
     void settingsChanged(const Settings& before);
     void measure(bool valid, float rawC, bool waterFlowing, float dtS);
 
+    /// Letzter Stand vor dem Ausschalten; vor dem ersten measure() aufrufen.
+    void recall(const Warmth& last) { last_ = last; }
+    /// NaN, solange noch nichts gemessen wurde.
+    Warmth warmth() const { return group_.started() ? Warmth{brewC(), group_.temp()} : Warmth{}; }
+
     bool valid() const { return valid_; }
     float slope() const { return estimator_.slope(); }
     float filteredRawC() const { return estimator_.temp(); }
@@ -60,6 +65,7 @@ class Thermal {
     const Settings& settings_;
     TempEstimator estimator_;
     GroupModel group_;
+    Warmth last_;
     HeatUp brewHeat_{8};
     HeatUp steamHeat_{4};
     Pid brewPid_;

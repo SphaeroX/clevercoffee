@@ -1,6 +1,7 @@
 // Bluetooth-Waage. Alle Aufrufe sind nicht blockierend und aus jeder Task erlaubt.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace silvia::scale {
@@ -22,6 +23,9 @@ void setActive(bool active);
 /// Nur mit dieser Adresse verbinden; leer = erste passende Waage.
 void setPreferred(const char* address);
 Reading read();
+
+/// Kurzer Text zur Fehlersuche: Signal, Pakete, letzter Trenngrund.
+void describe(char* out, size_t size);
 
 void tare();
 void startTimer();            // setzt vorher auf 0

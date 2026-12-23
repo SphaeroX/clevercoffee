@@ -643,6 +643,7 @@ struct Machine::Impl {
         st.brewSetC = thermal.brewSetC();
         st.setC = !isOn() ? 0 : steam ? s.steamTempC : thermal.boilerSetC();
         st.groupC = thermal.groupC();
+        st.warmth = thermal.warmth();
         st.heaterPct = heaterPct;
         const bool controlled = isOn() && state != State::Autotune && state != State::Cooldown;
         const PidTerms terms = controlled ? thermal.terms() : PidTerms{};
@@ -806,6 +807,10 @@ bool Machine::command(Command cmd, uint32_t nowMs) {
     m.st.fault = m.fault;
     m.st.on = m.isOn();
     return accepted;
+}
+
+void Machine::recall(const Warmth& last) {
+    impl_->thermal.recall(last);
 }
 
 void Machine::updateSettings(const Settings& settings) {
