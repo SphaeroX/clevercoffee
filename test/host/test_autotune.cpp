@@ -23,18 +23,24 @@ struct TuneRig : WarmRig {
     }
     bool unchanged() const {
         const Settings& s = machine.settings();
-        const Settings def;
+        const Settings def = settings();
         return s.pid.kp == def.pid.kp && s.pid.ti == def.pid.ti && s.pid.td == def.pid.td && !s.plant.valid &&
                s.plant.gain == def.plant.gain && settingsChanges == 0;
     }
     int error() const { return st().tuneError; }
 };
 
+std::vector<PlantParams> allPlants() {
+    std::vector<PlantParams> list = plantVariants();
+    list.push_back(realSilvia());
+    return list;
+}
+
 } // namespace
 
 TEST(findsTheTrueGainOnAllPlants) {
     std::printf("  %-24s %9s %9s %7s %7s %6s %5s %5s\n", "Strecke", "Gain", "wahr", "Totzeit", "wahr", "Kp", "Ti", "Td");
-    for (const PlantParams& p : plantVariants()) {
+    for (const PlantParams& p : allPlants()) {
         TuneRig r(p);
         r.tuneToEnd();
         const Settings& s = r.machine.settings();
@@ -48,7 +54,7 @@ TEST(findsTheTrueGainOnAllPlants) {
         r.brewSwitch = true;
         r.run(28);
         r.brewSwitch = false;
-        r.run(240);
+        r.run(30 * (p.lagS + p.deadS)); // ein traeger Sensor braucht laenger
         float lo = 1000, hi = 0;
         r.runUntil([&] { lo = std::min(lo, r.st().tempC); hi = std::max(hi, r.st().tempC); return false; }, 900);
         CHECK_LE(hi - 93, 0.3);
@@ -83,12 +89,43 @@ TEST(refusedWhenColdOrOff) {
     CHECK(!r.cmd(Command::AutotuneStart)); // Gruppe noch kalt
 }
 
+TEST(warmRestartStartsAtOnceAndFitsIntoAutoOff) {
+    // Ablauf aus dem Webinterface: durchwaermen, aus- und einschalten, sofort starten.
+    for (const PlantParams& p : allPlants()) {
+        Rig r(TuneRig::settings(), p);
+        r.plant.boilerC = 92;
+        r.plant.groupC = 84;
+        for (int i = 0; i < 300; ++i) {
+            r.plant.step(0.2, 0.1, 0, false, 0);
+        }
+        r.boot();
+        CHECK(!r.cmd(Command::AutotuneStart)); // im Standby nie
+        r.cmd(Command::PowerOn);
+        CHECK(r.runUntil([&] { return r.cmd(Command::AutotuneStart); }, 60));
+        CHECK(r.runUntil([&] { return !r.is(State::Autotune); }, 2500));
+        CHECK(r.st().tuneError == 0 && r.machine.settings().plant.valid);
+        CHECK_LE(r.now / 1000.0, 28 * 60);
+        CHECK_LE(std::fabs(r.machine.settings().plant.gain / p.gain() - 1), 0.2);
+    }
+}
+
+TEST(warmStartEndsWhenBoilerCoolsDown) {
+    WarmRig r(TuneRig::settings());
+    r.boot();
+    r.run(2400); // im Standby ausgekuehlt
+    CHECK_LE(r.st().tempC, 82);
+    r.cmd(Command::PowerOn);
+    CHECK(r.runUntil([&] { return r.is(State::Soaking); }, 300));
+    r.run(5);
+    CHECK(!r.cmd(Command::AutotuneStart) || r.st().groupC >= 83);
+}
+
 TEST(abortsKeepOldValues) {
     for (int how = 0; how < 5; ++how) {
         TuneRig r;
         CHECK(r.cmd(Command::AutotuneStart));
         r.run(200);
-        CHECK(r.is(State::Autotune) && r.st().tuneCycles == 4);
+        CHECK(r.is(State::Autotune) && r.st().tuneCycles == Autotune::kCycles);
         if (how == 0) {
             r.brewSwitch = true;
         } else if (how == 1) {
@@ -128,7 +165,7 @@ TEST(deadHeaterEndsWithoutNewValues) {
 TEST(changingPlantIsInconsistent) {
     TuneRig r;
     CHECK(r.cmd(Command::AutotuneStart));
-    CHECK(r.runUntil([&] { return r.st().tuneCycle == 3; }, 2000));
+    CHECK(r.runUntil([&] { return r.st().tuneCycle == Autotune::kCycles; }, 2000));
     r.plant.p.heaterW = 1800;
     CHECK(r.runUntil([&] { return !r.is(State::Autotune); }, 2000));
     CHECK(r.error() == 3 && r.unchanged());
@@ -146,7 +183,7 @@ TEST(implausiblePlantIsRejected) {
     }
     TempEstimator est;
     est.update(plant.read(), 0.2f);
-    tune.start(est.temp(), est.temp(), PlantModel{}, 9);
+    tune.start(est.temp(), est.temp(), PlantModel{});
     for (int i = 0; tune.running() && i < 20000; ++i) {
         est.update(plant.read(), 0.2f);
         plant.step(0.2, tune.step(est.temp(), est.slope(), 0.2f) / 100, 0, false, 0);

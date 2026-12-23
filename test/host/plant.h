@@ -50,6 +50,16 @@ inline std::vector<PlantParams> plantVariants() {
     return list;
 }
 
+/// Die echte Maschine, angepasst an das Aufheizen vom 23.12.2026: Der Sensor am Boiler ist viel traeger.
+inline PlantParams realSilvia() {
+    PlantParams p;
+    p.boilerJK = 2115;
+    p.lagS = 22;
+    p.deadS = 10;
+    p.name = "echte Silvia E";
+    return p;
+}
+
 class Plant {
   public:
     explicit Plant(const PlantParams& params, unsigned seed = 1)

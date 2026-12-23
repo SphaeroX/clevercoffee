@@ -926,7 +926,7 @@ function shotList() {
 const TUNE = {
   1: 'Der Versuch hat zu lange gedauert. Prüfe, ob die Heizung arbeitet und der Boiler gefüllt ist.',
   2: 'Die Temperatur hat sich unerwartet verändert, vermutlich durch Wasserentnahme. Starte neu und beziehe solange kein Wasser.',
-  3: 'Die Messungen passen nicht zusammen. Lass die Maschine 20 Minuten warm werden und starte dann neu.',
+  3: 'Die Messungen passen nicht zusammen. Wärme die Maschine wie beschrieben ganz durch und starte Autotune dann noch einmal.',
   4: 'Das Ergebnis ist nicht plausibel. Prüfe, ob der Sensor fest am Boiler sitzt.',
   5: 'Autotune wurde abgebrochen.',
 };
@@ -941,7 +941,7 @@ function tunePage() {
   const info$ = h('p', null);
   const bar = h('progress', { max: 1 });
   const start = h('button', { class: 'btn', onclick: async () => {
-    if (!await ask({ title: 'Autotune starten?', body: ['Die Maschine lässt die Temperatur einige Male um den Sollwert schwingen. Das dauert etwa 10 bis 20 Minuten.', 'Der Boiler muss gefüllt sein. Beziehe in dieser Zeit keinen Kaffee und kein Wasser.'], ok: 'Starten' })) return;
+    if (!await ask({ title: 'Autotune starten?', body: ['Die Maschine lässt die Temperatur einige Male um den Sollwert schwingen. Das dauert etwa 15 Minuten.', 'Die Silvia E schaltet sich nach 30 Minuten selbst ab. Starte deshalb nur, wenn du die Maschine gerade erst aus- und wieder eingeschaltet hast.', 'Der Boiler muss gefüllt sein. Beziehe in dieser Zeit keinen Kaffee und kein Wasser.'], ok: 'Starten' })) return;
     act(start, msg, async () => { const before = { ...settings.pid }; await command('autotune_start', (s) => s.state === 'autotune'); tuneBefore = before; });
   } }, 'Autotune starten');
   const stop = h('button', { class: 'btn', onclick: () => act(stop, msg, () => command('autotune_stop', (s) => s.state !== 'autotune')) }, 'Abbrechen');
@@ -957,12 +957,19 @@ function tunePage() {
     else if (tuneBefore) text(info$, `Autotune fertig. Vorher: ${pidText(tuneBefore)}. Jetzt: ${pidText(settings.pid)}.`);
     else if (!allowed) text(info$, s.on ? 'Autotune geht, sobald die Maschine durchgewärmt ist und nichts anderes läuft.' : 'Zum Starten die Maschine einschalten.');
     else if (draft.size) text(info$, 'Zuerst die Änderungen speichern oder verwerfen.');
-    else text(info$, settings.plant.valid ? 'Die Werte wurden mit Autotune für diese Maschine gemessen.' : 'Noch nicht gemessen. Am besten einmal starten, wenn die Maschine warm ist.');
+    else text(info$, settings.plant.valid ? 'Passende Werte sind schon eingestellt, sie wurden an dieser Maschine gemessen. Autotune ist nur nach einem Umbau nötig, etwa bei einem anderen Sensor.' : 'Noch nicht gemessen.');
     text(parts, `Heizleistung gerade ${num(s.power, 0)} %: P ${num(s.p)}, I ${num(s.i)}, D ${num(s.d)}, Vorsteuerung ${num(s.ff)}.`);
   };
   return [
     h('p', null, 'Der Regler hält den Boiler auf Temperatur. Autotune misst deine Maschine aus und findet passende Werte.'),
-    h('div', { class: 'field' }, h('h2', null, 'Autotune'), info$, bar, h('div', { class: 'actions' }, start, stop), msg),
+    h('div', { class: 'field' }, h('h2', null, 'Autotune'),
+      h('p', null, 'Die Silvia E schaltet sich 30 Minuten nach dem Einschalten selbst ab, Autotune braucht etwa 15 Minuten. So passt es:'),
+      h('ol', { class: 'bullets' },
+        h('li', null, 'Einschalten und warten, bis „Bereit“ angezeigt wird. Das dauert etwa 15 Minuten.'),
+        h('li', null, 'Noch etwa 10 Minuten durchwärmen lassen.'),
+        h('li', null, 'Die Maschine am Schalter aus- und nach 10 Sekunden wieder einschalten.'),
+        h('li', null, 'Hier das Heizen einschalten und Autotune sofort starten. Danach kein Wasser beziehen.')),
+      info$, bar, h('div', { class: 'actions' }, start, stop), msg),
     h('div', { class: 'fields' },
       N('pid.kp', { label: 'Verstärkung Kp', unit: '%/K', min: 0.5, max: 60, by: 0.1, help: 'Wie stark die Heizung auf jedes Grad Abweichung reagiert. Schwingt die Temperatur, kleiner stellen.' }),
       N('pid.ti', { label: 'Nachstellzeit Ti', unit: 's', min: 5, max: 1000, zero: true, by: 1, help: 'Wie schnell eine bleibende Abweichung ausgeglichen wird. Kleiner ist schneller. 0 schaltet den Anteil ab.' }),

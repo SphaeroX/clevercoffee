@@ -85,7 +85,7 @@ bool sanitize(Settings& s) {
     changed |= fix(s.pid.td, 0, 60, def.pid.td);
 
     changed |= fix(s.plant.gain, 0.0015f, 0.015f, def.plant.gain);
-    changed |= fix(s.plant.delay, 1, 30, def.plant.delay);
+    changed |= fix(s.plant.delay, 1, kMaxDelayS, def.plant.delay);
     changed |= fix(s.plant.loss, 0.0001f, 0.005f, def.plant.loss);
     changed |= fix(s.plant.ambient, 5, 40, def.plant.ambient);
 

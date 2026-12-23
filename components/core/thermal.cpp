@@ -50,6 +50,7 @@ void Thermal::settingsChanged(const Settings& before) {
 
 void Thermal::measure(bool valid, float rawC, bool waterFlowing, float dtS) {
     constexpr float kRestartAfterS = 2;
+    constexpr float kWarmStartK = 10;
     valid_ = valid;
     if (!valid) {
         invalidS_ += dtS;
@@ -62,7 +63,9 @@ void Thermal::measure(bool valid, float rawC, bool waterFlowing, float dtS) {
     estimator_.update(rawC, dtS);
     if (!group_.started()) {
         group_.init(brewC(), settings_.plant.ambient);
+        startedWarm_ = true;
     }
+    startedWarm_ = startedWarm_ && brewC() >= brewSetC() - kWarmStartK;
     group_.update(brewC(), settings_.groupTauMin, waterFlowing, dtS);
 }
 

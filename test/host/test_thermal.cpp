@@ -52,6 +52,31 @@ TEST(coldStartLearnsAndHoldsOnAllPlants) {
     }
 }
 
+TEST(factoryDefaultsFitTheRealMachine) {
+    // Auslieferungswerte ohne Autotune und ohne gelernte Starts.
+    Rig cold(factorySettings(), realSilvia());
+    cold.boot();
+    cold.cmd(Command::PowerOn);
+    const float peak = watch(cold, 900).hi - 93;
+    CHECK(cold.runUntil([&] { return cold.is(State::Ready); }, 900));
+    const Peak hold = watch(cold, 1200);
+    std::printf("  Auslieferung: Kaltstart %+.2f K, Halten %.2f K\n", peak, hold.hi - hold.lo);
+    CHECK_LE(peak, 3);
+    CHECK_LE(hold.hi - 93, 0.5);
+    CHECK_LE(93 - hold.lo, 0.5);
+
+    // Heiss wieder eingeschaltet: kein nennenswertes Ueberschwingen.
+    Rig warm(factorySettings(), realSilvia());
+    for (int i = 0; i < 1500; ++i) {
+        warm.plant.boilerC = 91;
+        warm.plant.groupC = 82;
+        warm.plant.step(0.2, 0, 0, false, 0);
+    }
+    warm.boot();
+    warm.cmd(Command::PowerOn);
+    CHECK_LE(watch(warm, 900).hi - 93, 1.5);
+}
+
 TEST(badCoastValuesConverge) {
     for (float coast : {2.0f, 25.0f}) {
         Settings s = alwaysOn();

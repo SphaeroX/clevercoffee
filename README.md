@@ -66,7 +66,15 @@ Die Datei enthält die alte Firmware mit allen Einstellungen und dem WLAN-Passwo
 6. Einschalten und beobachten: Die Lampe geht an, die Temperatur steigt innerhalb von etwa einer Minute.
 7. Kurz Wasser beziehen: Der Brühschalter startet und stoppt die Pumpe.
 8. Waage einschalten. Sie wird gesucht, sobald die Maschine an ist, und danach gemerkt.
-9. Ist alles durchgewärmt, unter *Einstellungen → Regelung* einmal **Autotune** starten.
+9. Fertig: Die Reglerwerte sind an dieser Maschine gemessen und schon eingestellt. Autotune ist nur nach einem Umbau nötig, etwa bei einem anderen Sensor.
+
+**Autotune:** Die Silvia E schaltet sich nach 30 Minuten selbst ab, deshalb in dieser Reihenfolge:
+
+1. Aufheizen, bis „Bereit“ angezeigt wird, dann noch etwa 10 Minuten durchwärmen lassen.
+2. Am Schalter aus- und nach 10 Sekunden wieder einschalten.
+3. Im Webinterface das Heizen einschalten und unter *Einstellungen → Regelung* sofort Autotune starten. Das dauert etwa 15 Minuten, solange kein Wasser beziehen.
+
+Autotune überschreibt die gemessenen Standardwerte (Kp 6, Ti 280, Td 20) und stellt für den trägen Sensor derzeit eher zu vorsichtig ein.
 
 Hat die Firmware keine vollständige alte Konfiguration gefunden, steht die Maschine auf „nicht bestätigt“ und schaltet nichts. Dann unter *Einstellungen → Hardware* die Angaben eintragen und bestätigen.
 

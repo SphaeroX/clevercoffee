@@ -6,22 +6,29 @@
 namespace silvia {
 
 namespace {
-constexpr float kBandK = 0.8f;
-constexpr float kLimitK = 4;
-constexpr float kFitFromS = 28;     // vorher ist der Sensor noch nicht eingeschwungen
-constexpr float kMinPhaseS = 45;
-constexpr float kMaxPhaseS = 400;
+constexpr float kBandK = 0.8f;       // so weit unter dem Sollwert beginnt der naechste Impuls
+constexpr float kPulseS = 45;
+constexpr float kPulseK = 4;      // gewuenschter Temperaturanstieg je Impuls
+// Beruhigt ist der Sensor nach einem Vielfachen der Zeit vom Impulsende bis zum Hoechstwert.
+constexpr float kSettleFactor = 1.8f;
+constexpr float kSettleMinS = 25;
+constexpr float kSettleMaxS = 130;
+constexpr float kFitS = 60;          // Laenge der Geradenstuecke
+constexpr float kMaxPhaseS = 600;
 constexpr float kMaxTotalS = 2400;
-constexpr float kHeatSlope = 0.09f; // K/s, gewuenschte Steigung in der Heizphase
+constexpr float kMinRiseK = 1;
 
 struct Spread {
     float mean, relative;
 };
 
-Spread spread(float a, float b, float c) {
-    const float mean = (a + b + c) / 3;
-    const float range = std::max({a, b, c}) - std::min({a, b, c});
-    return {mean, mean > 0 ? range / mean : 1e9f};
+Spread spread(float a, float b) {
+    const float mean = (a + b) / 2;
+    return {mean, mean > 0 ? std::fabs(a - b) / mean : 1e9f};
+}
+
+float pulsePower(float gain) {
+    return std::clamp(kPulseK / (gain * kPulseS), 12.0f, 80.0f);
 }
 
 bool inside(float v, float lo, float hi) {
@@ -43,6 +50,14 @@ void Autotune::Line::add(float time, float value) {
     ty += time * value;
 }
 
+void Autotune::Line::add(const Line& other) {
+    n += other.n;
+    t += other.t;
+    y += other.y;
+    tt += other.tt;
+    ty += other.ty;
+}
+
 float Autotune::Line::slope() const {
     const float den = n * tt - t * t;
     return den > 0 ? (n * ty - t * y) / den : 0;
@@ -52,21 +67,34 @@ float Autotune::Line::at(float time) const {
     return n > 0 ? y / n + slope() * (time - t / n) : 0;
 }
 
-void Autotune::start(float setC, float tempC, const PlantModel& plant, float holdPct) {
+void Autotune::start(float setC, float tempC, const PlantModel& plant) {
     *this = Autotune{};
     running_ = true;
     setC_ = setC;
     plant_ = plant;
-    highPct_ = std::clamp(holdPct + kHeatSlope / plant.gain, 15.0f, 80.0f);
-    lead_ = tempC > setC;
+    highPct_ = pulsePower(plant.gain);
     cycle_ = 1;
-    beginPhase(!lead_);
+    lead_ = tempC > setC;
+    if (!lead_) {
+        beginPulse(tempC - setC);
+    }
 }
 
-void Autotune::beginPhase(bool heating) {
-    heating_ = heating;
-    phaseS_ = 0;
+void Autotune::beginPulse(float y) {
+    before_ = recent_;
+    before_.add(older_);
+    recent_ = {};
+    older_ = {};
+    beforeShiftS_ = pulseS_;
     line_ = {};
+    heating_ = true;
+    lead_ = false;
+    phaseS_ = 0;
+    pulseS_ = 0;
+    settleS_ = 0;
+    areaKs_ = 0;
+    areaS_ = 0;
+    startY_ = y;
 }
 
 void Autotune::fail(TuneError error) {
@@ -85,6 +113,7 @@ float Autotune::step(float tempC, float slope, float dtS) {
         return 0;
     }
     phaseS_ += dtS;
+    pulseS_ += dtS;
     totalS_ += dtS;
     const float y = tempC - setC_;
     if (slope < -0.25f || std::fabs(y) > 8) {
@@ -95,60 +124,87 @@ float Autotune::step(float tempC, float slope, float dtS) {
         fail(TuneError::Timeout);
         return 0;
     }
-    if (phaseS_ >= kFitFromS) {
-        line_.add(phaseS_, y);
+    if (lead_) {
+        if (y <= -kBandK) {
+            beginPulse(y);
+        }
+        return heating_ ? highPct_ : 0;
     }
-
-    const float travel = heating_ ? y : -y;
-    const bool longEnough = phaseS_ >= kMinPhaseS || (lead_ && phaseS_ > 1);
-    if ((travel >= kBandK && longEnough) || (travel >= kLimitK && phaseS_ > kFitFromS + 5)) {
-        endPhase(tempC);
-    } else if (heating_ && phaseS_ > 90 && slope < 0.03f && highPct_ < 80) {
-        // Verluste unterschaetzt (kalte Gruppe): kraeftiger heizen und die Phase neu messen.
-        highPct_ = std::min(highPct_ + 15, 80.0f);
-        beginPhase(true);
+    if (heating_ && phaseS_ >= kPulseS) {
+        heating_ = false;
+        phaseS_ = 0;
+    }
+    if (!heating_ && settleS_ == 0 && slope < 0) {
+        settleS_ = std::clamp(kSettleFactor * phaseS_, kSettleMinS, kSettleMaxS);
+    }
+    if (heating_ || settleS_ == 0 || phaseS_ < settleS_) {
+        areaKs_ += y * dtS;
+        areaS_ += dtS;
+    } else {
+        if (phaseS_ < settleS_ + kFitS) {
+            line_.add(pulseS_, y);
+        }
+        if (recent_.n * dtS >= kFitS / 2) {
+            older_ = recent_;
+            recent_ = {};
+        }
+        recent_.add(pulseS_, y);
+        if (y <= -kBandK && phaseS_ >= settleS_ + kFitS) {
+            endCycle(tempC);
+            if (running_) {
+                beginPulse(y);
+            }
+        }
     }
     return running_ && heating_ ? highPct_ : 0;
 }
 
-void Autotune::endPhase(float tempC) {
-    if (lead_) {
-        lead_ = false;
-        beginPhase(true);
-        return;
-    }
-    if (heating_) {
-        heatLine_ = line_;
-        heatS_ = phaseS_;
-        beginPhase(false);
-        return;
-    }
-
-    const float up = heatLine_.slope();
+void Autotune::endCycle(float tempC) {
     const float down = line_.slope();
     Cycle& c = results_[cycle_ - 1];
-    c.gain = (up - down) / highPct_;
-    c.loss = -down / (tempC + kBandK - plant_.ambient);
-    // Verlaengerte Heizgerade und Abkuehlgerade schneiden sich eine effektive Totzeit nach dem Abschalten.
-    c.delay = up > down ? (line_.at(0) - heatLine_.at(heatS_)) / (up - down) : 0;
+    if (cycle_ == 1) {
+        // Noch keine Gerade davor: gleiche Steigung annehmen, das genuegt fuer die Leistung der naechsten Impulse.
+        const float rise = line_.at(0) - startY_;
+        if (rise < kMinRiseK) {
+            fail(TuneError::OutOfRange);
+            return;
+        }
+        highPct_ = pulsePower(rise / (highPct_ * kPulseS));
+        ++cycle_;
+        return;
+    }
 
+    // Die Geraden sind leicht verschieden steil. Verglichen wird im Schwerpunkt des Anstiegs, der selbst vom
+    // Abstand abhaengt; wenige Schritte genuegen.
+    float middle = kPulseS;
+    float rise = 0;
+    for (int i = 0; i < 5; ++i) {
+        rise = line_.at(middle) - before_.at(middle + beforeShiftS_);
+        if (!(rise >= kMinRiseK)) {
+            fail(TuneError::OutOfRange);
+            return;
+        }
+        // Flaeche zwischen Messung und den Geraden (davor bis zum Schwerpunkt, danach die neue) ist im Schwerpunkt null.
+        const float lineArea = middle * before_.at(beforeShiftS_ + middle / 2) +
+                               (areaS_ - middle) * line_.at((areaS_ + middle) / 2);
+        middle = std::clamp(middle + (lineArea - areaKs_) / rise, 0.0f, areaS_);
+    }
+    c.gain = rise / (highPct_ * kPulseS);
+    c.loss = -down / (tempC + kBandK - plant_.ambient);
+    c.delay = middle - kPulseS / 2;
     if (cycle_ == kCycles) {
         finish();
         return;
     }
-    if (cycle_ == 1 && c.gain > 0) {
-        highPct_ = std::clamp((kHeatSlope - down) / c.gain, 15.0f, 80.0f);
-    }
     ++cycle_;
-    beginPhase(true);
 }
 
 void Autotune::finish() {
     const Cycle* r = results_ + 1;
-    const Spread gain = spread(r[0].gain, r[1].gain, r[2].gain);
-    const Spread delay = spread(r[0].delay, r[1].delay, r[2].delay);
-    const Spread loss = spread(r[0].loss, r[1].loss, r[2].loss);
-    if (!inside(gain.mean, 0.0015f, 0.015f) || !inside(delay.mean, 2, 30) || !inside(loss.mean, 0.0001f, 0.005f)) {
+    const Spread gain = spread(r[0].gain, r[1].gain);
+    const Spread delay = spread(r[0].delay, r[1].delay);
+    const Spread loss = spread(r[0].loss, r[1].loss);
+    if (!inside(gain.mean, 0.0015f, 0.015f) || !inside(delay.mean, 2, kMaxDelayS) || !inside(loss.mean, 0.0001f, 0.005f)) {
         fail(TuneError::OutOfRange);
         return;
     }

@@ -438,16 +438,18 @@ struct Machine::Impl {
 
     // --- Autotune ---
 
+    /// Die Silvia E schaltet nach 30 min ab. Darum darf Autotune nach einem Neustart mit warmer Maschine
+    /// sofort beginnen, statt auf die vorsichtig geschaetzte Gruppe zu warten.
     bool canTune() const {
         return (state == State::Soaking || state == State::Ready) && thermal.valid() &&
-               thermal.groupGapC() <= kTuneMaxGroupGapK &&
+               (thermal.startedWarm() || thermal.groupGapC() <= kTuneMaxGroupGapK) &&
                std::fabs(thermal.filteredRawC() - thermal.brewSetC() - s.sensorOffsetC) <= kTuneMaxErrorK;
     }
 
     void startTune(uint32_t now) {
         activityMs = now;
         thermal.clearReady();
-        tune.start(thermal.brewSetC() + s.sensorOffsetC, thermal.filteredRawC(), s.plant, thermal.holdPct());
+        tune.start(thermal.brewSetC() + s.sensorOffsetC, thermal.filteredRawC(), s.plant);
         st.tuneError = 0;
         state = State::Autotune;
     }

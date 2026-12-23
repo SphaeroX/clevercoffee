@@ -42,19 +42,22 @@ struct Bean {
     float targetG = 0;      // 0 = kein Stopp nach Gewicht (braucht die Waage)
 };
 
+// Die Standardwerte von Regler, Strecke und coastS gelten fuer genau diese Silvia E mit TSIC 306 oben am Boiler.
+// Grundlage sind Messungen vom 23.12.2026: Strecke aus Autotune, Regler und coastS aus einem daran angepassten Modell.
+
 /// Reglerparameter; Leistung in Prozent (0..100), Zeiten in Sekunden.
 struct PidGains {
-    float kp = 6.2f;   // %/K
-    float ti = 52.0f;  // s, 0 = kein I-Anteil
-    float td = 11.5f;  // s
+    float kp = 6.0f;   // %/K
+    float ti = 280.0f; // s, 0 = kein I-Anteil
+    float td = 20.0f;  // s
 };
 
 /// Streckenmodell: dT/dt = gain * u(t - delay) - loss * (T - ambient)
 struct PlantModel {
-    bool valid = false;     // true nach erfolgreichem Autotune
-    float gain = 0.0045f;   // K/s je Prozent
-    float delay = 8.0f;     // s, effektive Totzeit
-    float loss = 0.0005f;   // 1/s
+    bool valid = true;      // an der Maschine gemessen
+    float gain = 0.00419f;  // K/s je Prozent
+    float delay = 38.7f;    // s, effektive Totzeit
+    float loss = 0.000237f; // 1/s
     float ambient = 22.0f;  // degC
 };
 
@@ -70,6 +73,8 @@ struct ScaleConfig {
 enum class LampMode : uint8_t { Off = 0, Once = 1, Continuous = 2 };
 enum class PowerOn : uint8_t { Standby = 0, Heat = 1, Restore = 2 };
 
+constexpr float kMaxDelayS = 45;     // groesste zulaessige Verzoegerung der Strecke
+
 struct Settings {
     HardwareConfig hw;
     Bean beans[kMaxBeans];
@@ -83,7 +88,7 @@ struct Settings {
     float brewBoostPct = 45;      // Vorsteuerung waehrend des Bezugs
     float warmupBoostC = 0;       // Boiler beim Durchwaermen so viel waermer fahren
     float groupTauMin = 6;        // Zeitkonstante der Bruehgruppe
-    float coastS = 10;            // gelernte Vorhaltezeit beim Aufheizen
+    float coastS = 30;            // gelernte Vorhaltezeit beim Aufheizen
 
     LampMode lamp = LampMode::Continuous;
     PowerOn powerOn = PowerOn::Standby;

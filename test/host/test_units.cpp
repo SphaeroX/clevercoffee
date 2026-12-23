@@ -127,7 +127,7 @@ TEST(estimatorFollowsRampWithoutLag) {
 }
 
 TEST(holdPowerCoversLossAndColdGroup) {
-    const PlantModel plant;
+    const PlantModel plant{false, 0.0045f, 8, 0.0005f, 22};
     CHECK_NEAR(holdPower(plant, 93, 0, 6), 7.9, 0.1);
     CHECK(holdPower(plant, 93, 60, 6) > 15);
     CHECK(holdPower(plant, 10, 0, 6) == 0);

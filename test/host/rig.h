@@ -12,10 +12,23 @@
 
 using namespace silvia;
 
+/// Einstellungen fuer die Streckenvarianten aus plantVariants(), deren Sensor viel schneller ist als der echte.
 inline Settings testSettings() {
+    Settings s;
+    s.pid = {6.2f, 52, 11.5f};
+    s.plant = {false, 0.0045f, 8, 0.0005f, 22};
+    s.coastS = 10;
+    s.hw.confirmed = true;
+    s.scale.enabled = false;
+    return s;
+}
+
+/// Auslieferungszustand der Firmware mit bestaetigter Hardware.
+inline Settings factorySettings() {
     Settings s;
     s.hw.confirmed = true;
     s.scale.enabled = false;
+    s.standbyEnabled = false;
     return s;
 }
 

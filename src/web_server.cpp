@@ -201,7 +201,7 @@ const char* rejection(Command cmd, const Status& s) {
     case State::Steam: return "Im Dampfbetrieb nicht möglich";
     default: break;
     }
-    if (cmd == Command::AutotuneStart) return "Autotune geht erst, wenn die Maschine durchgewärmt ist";
+    if (cmd == Command::AutotuneStart) return "Autotune geht erst, wenn die Maschine durchgewärmt ist und der Boiler auf Brühtemperatur steht";
     return "Im Moment nicht möglich";
 }
 

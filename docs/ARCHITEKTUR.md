@@ -39,7 +39,9 @@ Sicherheitsthermostat (165 °C) und Dampfthermostat (140 °C) bleiben in Reihe z
 2. Halten: PID mit Sollwert-Gewichtung, gefilterter D-Anteil auf dem Messwert, Anti-Windup, Vorsteuerung aus dem Streckenmodell.
 3. Bezug: Leistungsvorsteuerung `brewBoostPct`, I-Anteil eingefroren.
 4. Durchwärmen: Die Brühgruppe hat keinen Sensor. `groupC` ist ein Modellwert (PT1 zur Boilertemperatur) und wird überall als Schätzung bezeichnet.
-5. Autotune: Relaisversuch um den Sollwert, daraus Steigungen und Totzeit, daraus PID nach SIMC.
+5. Autotune: drei kurze Heizimpulse, dazwischen Abkühlen. Der Abstand der Abkühlgeraden vor und nach einem Impuls ergibt die Verstärkung, ihre Steigung die Verluste, der zeitliche Schwerpunkt des Anstiegs die Verzögerung, daraus PID nach SIMC. Dauert etwa 10 bis 15 min.
+   - Gemessen wird erst, wenn der Sensor beruhigt ist. An der echten Maschine liegt die Verzögerung bei rund 30 s.
+   - Die Silvia E schaltet 30 min nach dem Einschalten ab. War der Boiler beim Einschalten schon fast auf Brühtemperatur (`Thermal::startedWarm`), startet Autotune darum sofort, ohne auf die geschätzte Gruppe zu warten.
 
 ## Waage
 
@@ -124,9 +126,9 @@ Befehle: `on`, `off`, `steam_on`, `steam_off`, `backflush_start`, `backflush_sto
 {"hw":{"confirmed":true,"sensor":0,"heaterActiveHigh":true,"pumpActiveHigh":true,"valveActiveHigh":true,
   "brew":{"enabled":true,"toggle":true,"normallyClosed":false},"steam":{},"power":{}},
  "beans":[{"name":"Meine Bohne","species":0,"roast":1,"temp":0,"effectiveTemp":93,"preinfuse":0,"pause":0,"target":0,"targetWeight":0}],
- "activeBean":0,"pid":{"kp":6.2,"ti":52,"td":11.5},
- "plant":{"valid":false,"gain":0.0045,"delay":8,"loss":0.0005,"ambient":22},
- "sensorOffset":0,"steamTemp":120,"brewBoost":45,"warmupBoost":0,"groupTau":6,"coast":10,
+ "activeBean":0,"pid":{"kp":6,"ti":280,"td":20},
+ "plant":{"valid":true,"gain":0.00419,"delay":38.7,"loss":0.000237,"ambient":22},
+ "sensorOffset":0,"steamTemp":120,"brewBoost":45,"warmupBoost":0,"groupTau":6,"coast":30,
  "lamp":2,"powerOn":0,"standbyEnabled":true,"standbyMin":35,
  "scale":{"enabled":true,"autoTare":true,"timer":true,"drip":2.0,"name":"","address":""},
  "backflush":{"cycles":5,"fill":5,"flush":10},"hostname":"silvia",

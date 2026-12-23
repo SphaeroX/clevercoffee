@@ -165,7 +165,7 @@ function command(cmd) {
       return null;
     case 'backflush_stop': if (s === 'backflush') resume(); return null;
     case 'autotune_start':
-      if (!['soaking', 'ready'].includes(s) || sim.temp * 0.96 - sim.group > 10) return no('Autotune geht erst, wenn die Maschine durchgewärmt ist.');
+      if (!['soaking', 'ready'].includes(s) || sim.temp * 0.96 - sim.group > 10) return no('Autotune geht erst, wenn die Maschine durchgewärmt ist und der Boiler auf Brühtemperatur steht.');
       Object.assign(sim, { tuneCycle: 0, tuneError: 0, tuneHeat: true });
       enter('autotune');
       return null;
@@ -235,7 +235,7 @@ function step() {
       if (sim.tuneHeat && sim.temp > set + 0.4) { sim.tuneHeat = false; sim.tuneCycle++; }
       if (!sim.tuneHeat && sim.temp < set - 0.4) sim.tuneHeat = true;
       u = sim.tuneHeat ? 40 : 0;
-      if (sim.tuneCycle > 4) {
+      if (sim.tuneCycle > 3) {
         settings.pid = { kp: 9.4, ti: 61, td: 8.2 };
         settings.plant = { valid: true, gain: 0.0047, delay: 7.2, loss: 0.0006, ambient: 22 };
         resume();
@@ -381,7 +381,7 @@ function stateJson() {
     shot: round(sim.shot), scale: sim.scale, weight: sim.scale === 'connected' ? round(sim.grams - sim.tare) : 0,
     shotWeight: sim.scale === 'connected' ? round(sim.shotWeight) : 0, flow: sim.scale === 'connected' ? round(sim.flow) : 0,
     standby: sim.on && settings.standbyEnabled && !busy() ? Math.max(0, Math.round(settings.standbyMin * 60 - sim.idleS)) : -1,
-    tuneCycle: sim.tuneCycle, tuneCycles: sim.state === 'autotune' ? 4 : 0, tuneError: sim.tuneError,
+    tuneCycle: sim.tuneCycle, tuneCycles: sim.state === 'autotune' ? 3 : 0, tuneError: sim.tuneError,
     backflushCycle: sim.backflushCycle, bean: bean().name, shotSeq: shots[0]?.seq ?? 0,
     rev: revision(), storageOk: sim.storageOk,
   };

@@ -111,16 +111,16 @@ void testImportControl() {
         "brew":{"setpoint":95,"temp_offset":3.5},"steam":{"setpoint":120},"standby":{"enabled":false,"time":40},
         "backflush":{"cycles":7,"fill_time":6,"flush_time":12})"));
     const Settings& s = i.config.machine;
-    CHECK(near(s.pid.kp, 6.2f) && near(s.pid.ti, 52) && near(s.pid.td, 11.5f));
+    const Settings measured;   // gemessene Standardwerte, die alten PID-Werte gelten nicht mehr
+    CHECK(near(s.pid.kp, measured.pid.kp) && near(s.pid.ti, measured.pid.ti) && near(s.pid.td, measured.pid.td));
+    CHECK(hasNote(i, "PID-Werte wurden nicht übernommen"));
     CHECK(near(s.beans[0].tempC, 95) && near(s.sensorOffsetC, 3.5f) && near(s.steamTempC, 120));
     CHECK(!s.standbyEnabled && near(s.standbyMin, 40));
     CHECK(s.backflushCycles == 7 && near(s.backflushFillS, 6) && near(s.backflushFlushS, 12));
     CHECK(s.powerOn == PowerOn::Restore && s.lastOn);
 
-    CHECK(near(import(legacyFile(R"(,"pid":{"regular":{"tn":0}})")).config.machine.pid.ti, 0));
     const LegacyImport missing = import(legacyFile());
     CHECK(missing.config.machine.powerOn == PowerOn::Standby && hasNote(missing, "Standby"));
-    CHECK(hasNote(import(legacyFile(R"(,"pid":{"use_ponm":true})")), "PonM"));
 
     const LegacyImport hot = import(legacyFile(R"(,"brew":{"setpoint":110},"steam":{"setpoint":140})"));
     CHECK(near(hot.config.machine.beans[0].tempC, 105) && near(hot.config.machine.steamTempC, 135));
@@ -190,7 +190,7 @@ void testSettings() {
     AppConfig c;
     CHECK(patch(c, "{}"));
     CHECK(patch(c, R"({"steamTemp":125,"pid":{"kp":7.5},"scale":{"drip":1.5},"lamp":1})"));
-    CHECK(near(c.machine.steamTempC, 125) && near(c.machine.pid.kp, 7.5f) && near(c.machine.pid.ti, 52));
+    CHECK(near(c.machine.steamTempC, 125) && near(c.machine.pid.kp, 7.5f) && near(c.machine.pid.ti, Settings{}.pid.ti));
     CHECK(near(c.machine.scale.dripG, 1.5f) && c.machine.scale.autoTare && c.machine.lamp == LampMode::Once);
 
     std::string error;

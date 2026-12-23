@@ -112,6 +112,7 @@ main { max-width: 1180px; margin: auto; padding: 8px 16px 32px; }
 .notice { background: var(--bad-bg); border-left: 6px solid var(--bad); padding: 14px 16px; margin-bottom: 16px; display: grid; gap: 10px; }
 .notice.info { background: var(--plate); border-color: var(--act); }
 .notice ul, .bullets { display: grid; gap: 6px; padding-left: 1.2em; list-style: disc; }
+ol.bullets { padding-left: 1.6em; list-style: decimal; }
 
 .row { border-top: 1px solid var(--line); padding: 14px 0; }
 .side { margin-top: 14px; }

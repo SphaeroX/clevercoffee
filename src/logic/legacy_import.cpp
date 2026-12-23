@@ -112,14 +112,8 @@ void importHardware(const LegacyFile& f, HardwareConfig& hw, std::vector<std::st
 }
 
 void importControl(const LegacyFile& f, Settings& s, std::vector<std::string>& notes) {
-    const auto kp = f.number("pid.regular.kp");
-    if (kp) s.pid.kp = *kp / 10.0f;   // alte Stellgroesse: 0..1000 je 1000-ms-Fenster
-    s.pid.ti = f.number("pid.regular.tn").value_or(s.pid.ti);
-    s.pid.td = f.number("pid.regular.tv").value_or(s.pid.td);
-    if (kp) notes.emplace_back(format("PID übernommen: Kp %g entspricht jetzt %g %%/K, Tn und Tv sind unverändert.", *kp, *kp / 10.0f));
-    if (f.on("pid.use_ponm")) {
-        notes.emplace_back("Die alten PID-Werte galten für die Reglerform „PonM“, die es nicht mehr gibt. Bitte einmal Autotune ausführen.");
-    }
+    // Die Standardwerte sind an dieser Maschine gemessen und besser als alles, was in der alten Datei steht.
+    notes.emplace_back("Die alten PID-Werte wurden nicht übernommen. Es gelten die an dieser Maschine gemessenen Werte.");
     notes.emplace_back("I-Begrenzung, Glättungsfaktor, eigener Brüh- und Dampf-PID sowie die Heizpause beim Bezug entfallen; der neue Regler braucht sie nicht.");
 
     s.sensorOffsetC = f.number("brew.temp_offset").value_or(0);

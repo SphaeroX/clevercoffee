@@ -26,6 +26,9 @@ class Thermal {
     float brewC() const { return estimator_.temp() - settings_.sensorOffsetC; }
     float groupC() const { return group_.temp(); }
     float groupGapC() const { return brewSetC() - group_.temp(); }
+    /// Beim Einschalten war der Boiler schon fast auf Bruehtemperatur und ist seither nicht ausgekuehlt.
+    /// Die geschaetzte Gruppe ist dann zu kalt, siehe GroupModel::init.
+    bool startedWarm() const { return startedWarm_; }
     float brewSetC() const;
     /// Boiler-Sollwert einschliesslich Durchwaermzuschlag, in korrigierter Temperatur.
     float boilerSetC() const;
@@ -63,6 +66,7 @@ class Thermal {
     Pid steamPid_;
     PidTerms terms_;
     bool valid_ = false;
+    bool startedWarm_ = false;
     float invalidS_ = 0;
     float learnedIntegral_ = 0; // Abweichung der wahren Halteleistung vom Modell
     bool ready_ = false;
