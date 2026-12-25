@@ -24,6 +24,12 @@ void HeatUp::begin(float tempC, float setC) {
     sinceCutS_ = 0;
 }
 
+void HeatUp::coast(float tempC, float setC) {
+    begin(tempC, setC);
+    learning_ = false;
+    phase_ = Phase::Coast;
+}
+
 float HeatUp::step(const Input& in) {
     if (phase_ == Phase::Full) {
         // Bei kurzem Nachheizen zeigt der Sensor die Steigung noch nicht; dann zaehlt die Waerme, die schon

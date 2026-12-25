@@ -18,6 +18,8 @@ namespace {
 constexpr uint32_t kLongPressMs = 600;
 constexpr uint32_t kSteamLimitMs = 20 * 60000;
 constexpr float kMinShotS = 5;
+constexpr float kFlushMaxS = 20;       // laenger ohne Gewicht: eher ein verstopfter Bezug
+constexpr float kFlushMaxG = 1;
 constexpr float kSettleMinS = 3;
 constexpr float kSettleMaxS = 8;
 constexpr float kMinDripShotG = 10;
@@ -271,7 +273,9 @@ struct Machine::Impl {
             shot.grams = std::max(weight.grams(), 0.0f);
             learnDrip();
         }
-        if (shot.seconds >= kMinShotS) {
+        // Die Waage hat bis zum Ende nichts gesehen: Leerbezug, gehoert nicht in die Liste.
+        const bool flushed = weighed && gramsAtStop < kFlushMaxG && shot.seconds < kFlushMaxS;
+        if (shot.seconds >= kMinShotS && !flushed) {
             shot.seq = ++shotSeq;
             finished = shot;
             shotReady = true;

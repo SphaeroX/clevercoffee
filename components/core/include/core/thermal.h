@@ -73,7 +73,9 @@ class Thermal {
     PidTerms terms_;
     bool valid_ = false;
     bool startedWarm_ = false;
+    bool steamDrawn_ = false;   // Dampfentnahme erkannt, es wird voll nachgeheizt
     float invalidS_ = 0;
+    float recoverS_ = 0;        // so lange darf die Erholung nach einem Bezug noch dauern
     float learnedIntegral_ = 0; // Abweichung der wahren Halteleistung vom Modell
     bool ready_ = false;
     float readyS_ = 0;

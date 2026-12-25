@@ -15,6 +15,11 @@ constexpr float kGroupReadyK = 5;
 constexpr float kGroupLeaveK = 8;
 constexpr float kSteamBandK = 3;
 constexpr float kSteamLeaveK = 6;
+constexpr float kSteamDrawSlope = -0.05f;  // K/s
+constexpr float kSteamDrawMarginK = 1;
+constexpr float kRecoverMaxS = 180;
+constexpr float kRecoveredK = 0.5f;
+constexpr float kRecoveredSlope = 0.02f;   // K/s
 } // namespace
 
 Thermal::Thermal(const Settings& settings)
@@ -81,6 +86,7 @@ float Thermal::boilerSetC() const {
 
 void Thermal::enterBrew(bool fromStandby) {
     clearReady();
+    recoverS_ = 0;
     brewHeat_.begin(estimator_.temp(), boilerSetRawC());
     if (!fromStandby) {
         brewHeat_.disturb();
@@ -103,6 +109,13 @@ float Thermal::brew(bool drawing, bool pumping, float dtS) {
         brewHeat_.disturb();
     }
 
+    // Kaltes Wasser ist kein dauerhafter Bedarf: Der I-Anteil ruht, bis sich die Temperatur wieder gefangen hat.
+    recoverS_ = drawing ? kRecoverMaxS : std::max(recoverS_ - dtS, 0.0f);
+    if (recoverS_ < kRecoverMaxS - settings_.plant.delay && std::fabs(set - temp) < kRecoveredK && std::fabs(slope) < kRecoveredSlope) {
+        recoverS_ = 0;
+    }
+    const bool settled = recoverS_ <= 0;
+
     const bool byHeatUp = heatingUp();
     const float coast = std::clamp(hold + learnedIntegral_, 0.0f, 100.0f);
     float out = brewHeat_.step({temp, slope, set, coast, settings_.plant.gain, settings_.coastS, settings_.plant.delay, dtS});
@@ -112,9 +125,9 @@ float Thermal::brew(bool drawing, bool pumping, float dtS) {
             brewPid_.reset(set, learnedIntegral_);
         }
     } else {
-        out = brewPid_.step(set, temp, slope, hold, dtS, !drawing);
+        out = brewPid_.step(set, temp, slope, hold, dtS, settled);
         terms_ = brewPid_.terms();
-        if (ready_ && !drawing) {
+        if (ready_ && settled) {
             learnedIntegral_ += (terms_.i - learnedIntegral_) * dtS / 60;
         }
     }
@@ -136,6 +149,7 @@ void Thermal::enterSteam() {
     clearReady();
     steamHeat_.begin(estimator_.temp(), settings_.steamTempC);
     steamHeat_.disturb();
+    steamDrawn_ = false;
     steamPid_.reset(settings_.steamTempC, learnedIntegral_);
 }
 
@@ -144,6 +158,19 @@ float Thermal::steam(float dtS) {
     const float temp = estimator_.temp();
     const float hold = std::clamp(holdAt(settings_.plant, set) + learnedIntegral_, 0.0f, 100.0f);
     terms_ = {};
+    // Faellt die Temperatur, wird Dampf entnommen. Das kostet mehr Leistung, als die Heizung hat, und der Sensor
+    // zeigt es spaet: sofort voll heizen, bis der Sollwert absehbar wieder erreicht ist.
+    if (estimator_.slope() < kSteamDrawSlope && temp < set - kSteamDrawMarginK) {
+        steamDrawn_ = true;
+    }
+    if (steamDrawn_) {
+        if (temp + std::max(estimator_.slope(), 0.0f) * settings_.coastS < set - kSteamDrawMarginK) {
+            terms_.ff = 100;
+            return 100;
+        }
+        steamDrawn_ = false;
+        steamHeat_.coast(temp, set);
+    }
     if (steamHeat_.phase() == HeatUp::Phase::Done && steamHeat_.needed(temp, set)) {
         steamHeat_.begin(temp, set);
         steamHeat_.disturb();

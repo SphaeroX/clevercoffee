@@ -86,6 +86,23 @@ TEST(tareMayBeIgnoredLateOrDisabled) {
     CHECK_NEAR(off.scale.coffeeG, 36, 2);
 }
 
+TEST(flushIsNotListedAsShot) {
+    const auto draw = [](bool scaleOn, double flow, double seconds) {
+        ScaleRig r;
+        r.scale.connected = scaleOn;
+        r.scale.flowGs = flow;
+        r.startShot();
+        r.run(seconds - 1);
+        r.brewSwitch = false;
+        r.run(20);
+        return r.shots;
+    };
+    CHECK(draw(true, 0, 10) == 0);  // Wasser laeuft an der Waage vorbei
+    CHECK(draw(true, 2, 10) == 1);  // abgebrochener Bezug
+    CHECK(draw(true, 0, 28) == 1);  // verstopft
+    CHECK(draw(false, 0, 10) == 1); // ohne Waage nicht unterscheidbar
+}
+
 TEST(cupMovedDuringShot) {
     for (double at : {0.4, 8.0, 14.0}) {
         for (double change : {-200.0, 150.0, -40.0}) {

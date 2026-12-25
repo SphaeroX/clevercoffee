@@ -1,6 +1,9 @@
 // Geschlossener Regelkreis an neun Streckenvarianten.
 #include "rig.h"
 
+#include <cmath>
+#include <utility>
+
 #include "core/group.h"
 
 #include "core/heatup.h"
@@ -126,6 +129,66 @@ TEST(uselessWarmthIsIgnored) {
     }
     CHECK_NEAR(groupAfterPause({93, 88}, 95, PlantModel{}, 6), 88, 0.01);   // Boiler inzwischen waermer
     CHECK_NEAR(groupAfterPause({93, 88}, 15, PlantModel{}, 6), 22, 1);      // kaelter als die Umgebung: endet
+}
+
+// Leerbezug, Bezug, Leerbezug wie am 25.12.2026: Der I-Anteil darf den Kaelteeinbruch nicht als Dauerbedarf lernen.
+TEST(drawsDoNotWindUpTheIntegral) {
+    for (const double shotFlow : {1.6, 4.0}) {
+        Rig r(factorySettings(), realSilvia());
+        for (int i = 0; i < 1500; ++i) {
+            r.plant.boilerC = 93;
+            r.plant.groupC = 88;
+            r.plant.step(0.2, 0, 0, false, 0);
+        }
+        r.machine.recall({93, 88});
+        r.boot();
+        r.cmd(Command::PowerOn);
+        r.run(900);
+        const auto draw = [&](double flow, double seconds, double pause) {
+            r.brewWaterGs = flow;
+            r.brewSwitch = true;
+            r.run(seconds);
+            r.brewSwitch = false;
+            r.run(pause);
+        };
+        draw(7, 8, 125);
+        draw(shotFlow, 26, 18);
+        draw(7, 8, 0);
+        CHECK_LE(watch(r, 400).hi - 93, 0.6);
+        CHECK_LE(std::fabs(r.st().tempC - 93), 0.4);
+    }
+}
+
+// Wasser ablassen, Milchkaennchen holen, schaeumen: Die Heizung darf dabei nicht auf Restwaerme warten.
+TEST(steamDrawIsReheatedAtOnce) {
+    Rig r(factorySettings(), realSilvia());
+    for (int i = 0; i < 1500; ++i) {
+        r.plant.boilerC = 93;
+        r.plant.groupC = 85;
+        r.plant.step(0.2, 0, 0, false, 0);
+    }
+    r.machine.recall({93, 90});
+    r.boot();
+    r.cmd(Command::PowerOn);
+    r.run(200);
+    r.cmd(Command::SteamOn);
+    CHECK(r.runUntil([&] { return r.st().tempC >= 115; }, 300));
+    double power = 0;
+    double boilerLow = 999;
+    int steps = 0;
+    for (const auto& [grams, seconds] : {std::pair{0.6, 8}, {0.0, 14}, {0.6, 28}}) {
+        r.steamGs = grams;
+        for (int i = 0; i < seconds * 5; ++i, ++steps) {
+            r.step();
+            power += r.out.heaterPct;
+            boilerLow = std::min(boilerLow, r.plant.boilerC);
+        }
+    }
+    r.steamGs = 0;
+    CHECK(power / steps >= 50);
+    CHECK(boilerLow >= 108);
+    CHECK_LE(watch(r, 300).hi, 125);
+    CHECK(r.st().fault == Fault::None);
 }
 
 TEST(shortReheatHardlyOvershoots) {

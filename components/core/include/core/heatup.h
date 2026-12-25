@@ -21,6 +21,8 @@ class HeatUp {
     bool needed(float tempC, float setC) const { return setC - tempC > startBelowK_; }
     /// Heizt nur dann mit voller Leistung, wenn es noetig ist.
     void begin(float tempC, float setC);
+    /// Ab hier nur noch ausrollen lassen; geheizt wurde schon ausserhalb.
+    void coast(float tempC, float setC);
     /// In jedem Schritt aufrufen. Stellgroesse in Phase Full und Coast; in Phase Done gilt der PID,
     /// hier wird dann nur noch das Ueberschwingen beobachtet.
     float step(const Input& in);

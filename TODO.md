@@ -15,7 +15,11 @@
       Behoben, liefert stabil etwa 10 Messwerte pro Sekunde
 - [x] Bezug mit Waage: Stopp nach Gewicht trifft (23.12.2026: 38,2 g bei Ziel 38 g in 26,8 s)
 - [x] Dampf: ohne Überschwingen auf 120 °C, bereit nach gut 1,5 min
-- [ ] Kaltstart wiederholen und prüfen, ob das Überschwingen weg ist
+- [x] Kaltstart geprüft (24.12.2026): von 20 °C in 3:42 min im Zielbereich, Spitze 94,4 °C bei Ziel 94 °C
+- [ ] Überschwingen nach Leerbezug, Bezug und noch einem Leerbezug (25.12.2026: 95,4 °C bei Ziel 94 °C): behoben,
+      der Regler lernt den Kälteeinbruch nicht mehr als Dauerbedarf. Geflasht, beim nächsten Bezug prüfen
+- [ ] Dampf: Beim Schäumen heizt die Firmware jetzt sofort voll nach (vorher nur etwa 10 %). Geflasht, beim
+      nächsten Milchschaum prüfen
 
 ## Wenn alles eingerichtet ist
 
