@@ -52,6 +52,9 @@ bool sanitize(Bean& b) {
     changed |= fixOptional(b.pauseS, 0.5f, 30);
     changed |= fixOptional(b.targetS, 1, 120);
     changed |= fixOptional(b.targetG, 5, 200);
+    changed |= fix(b.doseG, 5, 30, def.doseG);
+    changed |= fixOptional(b.goalS, 10, 90);
+    changed |= fixOptional(b.grind, 0.01f, kMaxGrind);
     return changed;
 }
 
@@ -101,7 +104,10 @@ bool sanitize(Settings& s) {
     changed |= fixEnum(s.powerOn, PowerOn::Restore, def.powerOn);
     changed |= fix(s.standbyMin, 1, 240, def.standbyMin);
 
-    changed |= fix(s.scale.dripG, 0, 10, def.scale.dripG);
+    changed |= fix(s.scale.lagS, 0, 4, def.scale.lagS);
+    changed |= fix(s.grinder.step, 0.01f, 10, def.grinder.step);
+    changed |= fix(s.grinder.slope, -1000, 1000, def.grinder.slope);
+    changed |= fix(s.grinder.trust, 0, 1e9f, def.grinder.trust);
     changed |= terminate(s.scale.address);
     changed |= terminate(s.scale.name);
 
@@ -118,6 +124,16 @@ float recommendedTemp(Species species, Roast roast) {
     const float arabica = roast == Roast::Light ? 95.0f : roast == Roast::Dark ? 90.0f : 93.0f;
     const float cooler = species == Species::Robusta ? 3.0f : species == Species::Blend ? 1.0f : 0.0f;
     return arabica - cooler;
+}
+
+float goalTime(const Bean& bean) {
+    if (bean.goalS > 0) {
+        return bean.goalS;
+    }
+    // Gleicher Fluss, mehr in der Tasse: Die Zeit waechst mit dem Verhaeltnis von Getraenk zu Pulver.
+    const float atDouble = bean.roast == Roast::Light ? 30.0f : bean.roast == Roast::Dark ? 26.0f : 28.0f;
+    const float ratio = bean.targetG > 0 ? bean.targetG / bean.doseG : 2.0f;
+    return std::round(std::clamp(atDouble * ratio / 2, 20.0f, 40.0f));
 }
 
 float beanTemp(const Bean& bean) {

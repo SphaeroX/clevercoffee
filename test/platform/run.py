@@ -35,7 +35,7 @@ def main() -> int:
             subprocess.run(["g++", "-std=c++20", *FLAGS, *flags, *includes, *map(str, files), "-static", "-o", str(exe)], check=True)
             return subprocess.run([str(exe)]).returncode
 
-        failed = run("test", [ROOT / "components/core/types.cpp"])
+        failed = run("test", [ROOT / "components/core/types.cpp", ROOT / "components/core/grind.cpp"])
         # Wie in der Firmware (src/CMakeLists.txt): unvollstaendige Initialisierer sind dort Absicht.
         failed |= run("test_control", [ROOT / "src/control.cpp", *core], f"-I{fakes}", "-Wno-missing-field-initializers")
         return failed

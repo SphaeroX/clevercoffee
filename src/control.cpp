@@ -1,6 +1,7 @@
 #include "control.h"
 
 #include "board.h"
+#include "core/grind.h"
 #include "history.h"
 #include "outputs.h"
 #include "scale/scale.h"
@@ -17,7 +18,9 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include <cmath>
 #include <cstring>
+#include <memory>
 #include <optional>
 
 namespace silvia::control {
@@ -26,13 +29,15 @@ namespace {
 
 constexpr TickType_t kReplyTimeout = pdMS_TO_TICKS(1500);
 
-enum class Kind : uint8_t { Command, Config, ConfigAndHold, ForgetScale, SuspendStandby, SuspendIdle, Resume };
+enum class Kind : uint8_t { Command, Config, ConfigAndHold, ForgetScale, CorrectGrind, SuspendStandby, SuspendIdle, Resume };
 
 struct Request {
     Kind kind;
     Command command;
     uint32_t revision;
     uint32_t id = 0;
+    uint32_t shotSeq = 0;
+    float grind = 0;
 };
 struct Reply {
     uint32_t id;
@@ -99,7 +104,11 @@ class Controller {
         followScale(weight, status.on);
 
         Shot shot;
-        if (machine_.takeShot(shot)) shot_log::add(shot);
+        if (machine_.takeShot(shot)) {
+            shot_log::add(shot);
+            const auto log = shots();
+            learnFrom(*log);
+        }
         if (machine_.takeSettingsChanged()) publishConfig();
 
         history::add(temp.valid ? std::optional(status.tempC) : std::nullopt, status.setC, suspended_ ? 0 : status.heaterPct);
@@ -123,6 +132,7 @@ class Controller {
             return suspend(true);
         }
         case Kind::ForgetScale: forgetScale(); return Result::Ok;
+        case Kind::CorrectGrind: return correctGrind(request.shotSeq, request.grind) ? Result::Ok : Result::Rejected;
         case Kind::SuspendStandby: {
             const State state = machine_.status().state;
             return suspend(state == State::Standby || state == State::Unconfigured);
@@ -174,6 +184,57 @@ class Controller {
         store::configChanged();
     }
 
+    static std::unique_ptr<shot_log::Log> shots() {
+        auto log = std::make_unique<shot_log::Log>();
+        shot_log::copy(*log);
+        return log;
+    }
+
+    /// Der neueste Bezug wird ausgewertet; der Stand davor bleibt fuer eine Berichtigung stehen.
+    void learnFrom(const shot_log::Log& log) {
+        Settings s = machine_.settings();
+        beforeLearning_ = s.grinder;
+        const bool restarted = log.count > 0 && log.shots[0].seq < s.grinder.since;
+        if (restarted) s.grinder.since = 0;   // Die Nummerierung hat neu begonnen, die Grenze gilt nicht mehr.
+        const bool learned = learnGrinder(s.grinder, log.shots.data(), log.count);
+        if (learned || restarted) {
+            machine_.updateSettings(s);
+            publishConfig();
+        }
+        afterLearning_ = machine_.settings().grinder;
+        canRelearn_ = true;
+    }
+
+    bool correctGrind(uint32_t seq, float grind) {
+        const auto log = shots();
+        uint32_t at = 0;
+        while (at < log->count && log->shots[at].seq != seq) ++at;
+        if (at == log->count || !shot_log::setGrind(seq, grind)) return false;
+        Shot& shot = log->shots[at];
+        const float old = shot.grind;
+        shot.grind = grind;
+
+        Settings s = machine_.settings();
+        // War es der letzte Bezug der Bohne und steht sie noch auf dem falschen Wert, gilt die Berichtigung auch fuer sie.
+        bool newest = true;
+        for (uint32_t i = 0; i < at; ++i) newest &= std::strcmp(log->shots[i].bean, shot.bean) != 0;
+        for (int i = 0; newest && grind > 0 && i < s.beanCount; ++i) {
+            Bean& bean = s.beans[i];
+            if (std::strcmp(bean.name, shot.bean) == 0 && std::fabs(bean.grind - old) < 0.005f) bean.grind = grind;
+        }
+        // Neu lernen, ohne den Bezug doppelt zu zaehlen: entweder vom Stand davor aus, oder er zaehlte bisher gar nicht.
+        const bool redo = canRelearn_ && sameGrinder(s.grinder, afterLearning_);
+        if (redo) s.grinder = beforeLearning_;
+        machine_.updateSettings(s);
+        if (redo || (at == 0 && old <= 0)) learnFrom(*log);
+        publishConfig();
+        return true;
+    }
+
+    static bool sameGrinder(const Grinder& a, const Grinder& b) {
+        return a.step == b.step && a.finerIsLower == b.finerIsLower && a.slope == b.slope && a.trust == b.trust && a.since == b.since;
+    }
+
     void setRememberedScale(const char* name, const char* address) {
         Settings s = machine_.settings();
         std::memset(s.scale.name, 0, sizeof s.scale.name);
@@ -222,6 +283,8 @@ class Controller {
     bool restoreOnResume_ = false;
     bool suspended_ = false;
     bool forgetting_ = false;
+    Grinder beforeLearning_, afterLearning_;   // rund um den neuesten Bezug seit dem Einschalten
+    bool canRelearn_ = false;
 };
 
 struct StartArgs {
@@ -321,6 +384,10 @@ Result command(Command cmd) {
 
 Result forgetScale() {
     return ask({.kind = Kind::ForgetScale, .command = {}, .revision = 0});
+}
+
+Result correctGrind(uint32_t seq, float grind) {
+    return ask({.kind = Kind::CorrectGrind, .command = {}, .revision = 0, .shotSeq = seq, .grind = grind});
 }
 
 Result suspend(bool standbyOnly) {

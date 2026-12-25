@@ -21,6 +21,10 @@
 - [ ] Dampf: Beim Schäumen heizt die Firmware jetzt sofort voll nach (vorher nur etwa 10 %). Geflasht, beim
       nächsten Milchschaum prüfen
 
+- [ ] Nachtropfzeit (vorher 38,5 bis 38,9 g bei Ziel 38 g): Die Maschine stoppt jetzt nach Fluss statt nach festen
+      Gramm. Geflasht am 25.12.2026, an den nächsten Bezügen prüfen
+- [ ] Mühle eintragen (kleinster Schritt, Richtung) und bei jeder Bohne den Mahlgrad
+
 ## Wenn alles eingerichtet ist
 
 - [ ] **Direkt aufheizen, sobald die Maschine am Schalter eingeschaltet wird**, ohne Umweg über das Webinterface.

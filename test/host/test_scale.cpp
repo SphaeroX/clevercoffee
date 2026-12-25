@@ -38,30 +38,106 @@ struct ScaleRig : WarmRig {
 
 } // namespace
 
-TEST(stopsAtTargetAndLearnsDrip) {
-    ScaleRig r;
-    for (int i = 0; i < 8; ++i) {
-        r.startShot();
-        r.finish();
-        CHECK_NEAR(r.shot.grams, r.scale.coffeeG, 0.5);
-        CHECK(r.shots == i + 1 && r.starts == i + 1 && r.stops == i + 1);
-    }
-    CHECK_NEAR(r.scale.coffeeG, 36, 0.8);
-    CHECK_LE(r.machine.settings().scale.dripG, 3.5);
-}
-
-TEST(learnsDripForFastAndSlowShots) {
-    for (double flow : {1.0, 3.5}) {
+TEST(hitsTheTargetFromTheFirstShot) {
+    // Der Nachlauf haengt am Fluss: Schon ohne Lernen trifft der Stopp bei langsamen und schnellen Bezuegen.
+    for (double flow : {1.0, 2.0, 3.5}) {
         ScaleRig r;
         r.scale.flowGs = flow;
-        for (int i = 0; i < 12; ++i) {
-            const float before = r.machine.settings().scale.dripG;
+        r.startShot();
+        r.finish();
+        CHECK_NEAR(r.scale.coffeeG, 36, 0.7);
+        CHECK_NEAR(r.shot.grams, r.scale.coffeeG, 0.2);
+        CHECK(r.shots == 1 && r.starts == 1 && r.stops == 1);
+    }
+}
+
+TEST(learnsTheLagOfTheRealScale) {
+    for (double latency : {0.2, 1.2, 2.0}) {
+        ScaleRig r;
+        r.scale.latencyS = latency;
+        for (int i = 0; i < 10; ++i) {
+            r.scale.flowGs = i % 2 ? 1.4 : 2.6;
+            const float before = r.machine.settings().scale.lagS;
             r.startShot();
             r.finish();
-            CHECK_LE(std::fabs(r.machine.settings().scale.dripG - before), 0.501);
+            CHECK_LE(std::fabs(r.machine.settings().scale.lagS - before), 0.301);
+            if (i >= 8) CHECK_NEAR(r.scale.coffeeG, 36, 0.5);
         }
-        CHECK_NEAR(r.scale.coffeeG, 36, 1);
     }
+}
+
+TEST(flushAfterTheShotIsNotWeighed) {
+    Settings s = scaleSettings();
+    s.hw.brew.toggle = false;
+    ScaleRig r(s);
+    r.scale.newCup();
+    r.brewSwitch = true;   // Taster: kurz druecken startet den Bezug, halten spuelt
+    r.run(0.2);
+    r.brewSwitch = false;
+    r.run(1);
+    CHECK(r.is(State::Brewing));
+    r.runUntil([&] { return !r.is(State::Brewing); }, 90);
+    r.run(4);
+    const float lag = r.machine.settings().scale.lagS;
+    r.brewSwitch = true;
+    r.run(1.5);
+    CHECK(r.is(State::Flushing));
+    CHECK(r.shots == 1);
+    CHECK_NEAR(r.shot.grams, 36.5, 1.5);
+    r.run(3);
+    r.brewSwitch = false;
+    r.run(20);
+    CHECK(r.shots == 1 && r.machine.settings().scale.lagS == lag);
+}
+
+TEST(chokedShotIsWeighedAsNearlyNothing) {
+    ScaleRig r;
+    r.scale.flowGs = 0;
+    r.startShot();
+    r.run(40);
+    r.brewSwitch = false;
+    r.run(20);
+    CHECK(r.shots == 1 && r.shot.grams > 0 && r.shot.grams < 1);   // 0 hiesse ohne Waage
+}
+
+TEST(restoredGrinderKeepsWhatItLearned) {
+    WarmRig r;
+    Settings s = r.machine.settings();
+    s.grinder.finerIsLower = !s.grinder.finerIsLower;
+    s.grinder.slope = 0.2f;
+    s.grinder.trust = 3000;
+    r.machine.updateSettings(s);
+    CHECK(r.machine.settings().grinder.trust == 3000);
+    s.grinder.finerIsLower = !s.grinder.finerIsLower;   // nur die Richtung: das Gelernte passt nicht mehr
+    r.machine.updateSettings(s);
+    CHECK(r.machine.settings().grinder.trust == 0);
+}
+
+TEST(lagCanBeSetByHand) {
+    float grams[2];
+    for (const bool longer : {false, true}) {
+        Settings s = scaleSettings();
+        s.scale.learnLag = false;
+        s.scale.lagS = longer ? 2.2f : 1.2f;
+        ScaleRig r(s);
+        r.startShot();
+        r.finish();
+        CHECK(r.settingsChanges == 0 && r.machine.settings().scale.lagS == s.scale.lagS);
+        grams[longer] = r.shot.grams;
+    }
+    CHECK_NEAR(grams[0] - grams[1], 2, 0.5);   // 1 s frueher bei 2 g/s
+}
+
+TEST(shotKeepsWhatTheBeanAskedFor) {
+    Settings s = scaleSettings(38);
+    s.beans[0].preinfuseS = 3;
+    s.beans[0].pauseS = 2;
+    s.beans[0].grind = 7.5f;
+    ScaleRig r(s);
+    r.startShot();
+    r.finish();
+    CHECK_NEAR(r.shot.seconds - r.shot.extractS, 5, 0.01);
+    CHECK(r.shot.grind == 7.5f && r.shot.doseG == 18 && r.shot.targetG == 38 && r.shot.goalS == goalTime(s.beans[0]));
 }
 
 TEST(tareMayBeIgnoredLateOrDisabled) {

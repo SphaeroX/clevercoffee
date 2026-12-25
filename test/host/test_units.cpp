@@ -28,7 +28,8 @@ TEST(sanitizeRepairsEveryNumber) {
         Settings s;
         float* fields[] = {&s.pid.kp,       &s.pid.ti,       &s.pid.td,       &s.plant.gain,     &s.plant.delay,
                            &s.plant.loss,   &s.plant.ambient, &s.sensorOffsetC, &s.steamTempC,     &s.brewBoostPct,
-                           &s.warmupBoostC, &s.groupTauMin,  &s.coastS,       &s.readyBandK,   &s.standbyMin,     &s.scale.dripG,
+                           &s.warmupBoostC, &s.groupTauMin,  &s.coastS,       &s.readyBandK,   &s.standbyMin,     &s.scale.lagS,
+                           &s.grinder.step, &s.beans[0].doseG, &s.beans[0].goalS, &s.beans[0].grind,
                            &s.backflushFillS, &s.backflushFlushS, &s.beans[0].tempC, &s.beans[0].preinfuseS,
                            &s.beans[0].pauseS, &s.beans[0].targetS, &s.beans[0].targetG};
         for (float* f : fields) {

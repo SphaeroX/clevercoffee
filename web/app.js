@@ -5,6 +5,9 @@ const SPECIES = ['Arabica', 'Robusta', 'Mischung'];
 const ROAST = ['hell', 'mittel', 'dunkel'];
 // Wie recommendedTemp() im Regelkern; nach dem Speichern gilt effectiveTemp der Maschine.
 const RECOMMENDED = [[95, 93, 90], [92, 90, 87], [94, 92, 89]];
+// Wie goalTime() im Regelkern; nach dem Speichern gilt effectiveGoal der Maschine.
+const GOAL_AT_DOUBLE = [30, 28, 26];
+const goalOf = (b) => b.goal || Math.round(Math.min(40, Math.max(20, GOAL_AT_DOUBLE[b.roast] * (b.targetWeight ? b.targetWeight / b.dose : 2) / 2)));
 const BUSY = ['brewing', 'flushing', 'backflush', 'autotune'];
 const STALE_MS = 3000;
 
@@ -12,6 +15,7 @@ let state = null;
 let settings = null;
 let info = null;
 let shots = [];
+let advice = [];   // eine Mahlgrad-Empfehlung je Bohne
 let stale = true;
 let live = null;
 
@@ -180,10 +184,11 @@ function loadSettings() {
   })();
 }
 async function loadShots() {
-  try { shots = (await api('/api/shots')).shots; } catch { return; }
+  try { ({ shots, advice = [] } = await api('/api/shots')); } catch { return; }
   paintLast();
+  paintGrind();
   chart.draw();
-  if (route[0] === 'bezuege') renderPage();
+  if (route[0] === 'bezuege' || (route[0] === 'bohnen' && !route[1])) renderPage();
 }
 
 function applySettings(s) {
@@ -193,6 +198,8 @@ function applySettings(s) {
   const differs = (key) => !old || JSON.stringify(old[key]) !== JSON.stringify(s[key]);
   const beans = differs('beans') || differs('activeBean');
   if (beans) paintBeans();
+  if (old && (beans || differs('grinder'))) loadShots();   // die Empfehlung haengt an Bohne und Mühle
+  paintGrind();
   paintSavebar();
   // Ein Entwurf auf altem Stand könnte ein falsches Heizungssignal zurückschreiben, deshalb verfällt er.
   const hw = hwEdit && old && differs('hw');
@@ -310,7 +317,7 @@ function paint() {
     const byWeight = b && b.targetWeight > 0 && s.scale === 'connected';
     const waited = b ? b.preinfuse + (b.preinfuse ? b.pause : 0) : 0;
     level = byWeight ? s.shotWeight / b.targetWeight : b && b.target ? (s.shot - waited) / b.target : 0;
-    goal = byWeight ? `Ziel ${num(b.targetWeight, b.targetWeight % 1 ? 1 : 0)} g` : b && b.target ? `Ziel ${short(b.target)} s Extraktion` : '';
+    goal = byWeight ? `Ziel ${num(b.targetWeight, b.targetWeight % 1 ? 1 : 0)} g in ${short(b.effectiveGoal)} s${waited ? ' Extraktion' : ''}` : b && b.target ? `Ziel ${short(b.target)} s Extraktion` : '';
     text(big, num(s.shot));
     text($('bigUnit'), 's');
     text($('second'), s.scale === 'connected' ? `${num(s.shotWeight)} g, ${num(s.flow)} g/s` : 'ohne Waage');
@@ -407,10 +414,89 @@ function shotTime(t) {
   return `${days === 0 ? 'Heute' : days === 1 ? 'Gestern' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}, ${clock}`;
 }
 
+/** Die Zielzeit gilt ohne Präinfusion und Pause. Gab es welche, muss das dabeistehen. */
+const extractOnly = (s) => s.extract > 0 && s.seconds - s.extract > 0.15;
+
+/** Ziel und Ergebnis nebeneinander, bei älteren Bezügen ohne Vorgaben leer. */
+function shotGoal(s) {
+  if (!s.goal) return '';
+  const flow = s.grams && s.extract ? ` Im Schnitt ${num(s.grams / s.extract)} g/s.` : '';
+  return `${extractOnly(s) ? `Davon ${num(s.extract)} s Extraktion. ` : ''}Ziel ${s.target ? `${short(s.target)} g in ` : ''}${short(s.goal)} s.${flow}${s.grind ? ` Mahlgrad ${short(s.grind)}.` : ''}`;
+}
+
+/** Was die Mühle als Nächstes braucht, als ein Satz. */
+function grindText(b, a) {
+  const goal = short(b.effectiveGoal);
+  const now = a.seconds ? num(a.seconds, 0) : '';
+  switch (a.hint) {
+    case 'fits': return `Passt: etwa ${now} s, Ziel ${goal} s.`;
+    case 'check': return `Seit dem letzten Bezug verstellt. Erwartet werden etwa ${now} s, Ziel ${goal} s. Der nächste Bezug zeigt, ob es passt.`;
+    case 'finer':
+    case 'coarser': {
+      if (!a.seconds) return 'Beim letzten Bezug kam auf der Waage nichts an. Stand die Tasse darauf, mahl deutlich gröber.';
+      const finer = a.hint === 'finer';
+      const what = `Läuft zu ${finer ? 'schnell' : 'langsam'}: etwa ${now} s statt ${goal} s. `;
+      if (a.grind) return what + `Stell die Mühle ${finer ? 'feiner' : 'gröber'}, von ${short(b.grind)} auf ${short(a.grind)}.`;
+      return what + (b.grind ? `Mahl ${finer ? 'feiner' : 'gröber'}, weiter als deine Skala reicht.` : `Mahl etwas ${finer ? 'feiner' : 'gröber'}. Trag den Mahlgrad ein, dann steht hier auch, wie weit.`);
+    }
+  }
+  return `Nach dem nächsten Bezug mit Waage steht hier, ob der Mahlgrad passt. Ziel ${goal} s.`;
+}
+
+function paintGrind() {
+  const b = activeBean();
+  const a = b && advice[settings.activeBean];
+  show($('grind'), !!a);
+  if (!a) return;
+  text($('grindNow'), b.grind ? short(b.grind) : 'nicht eingetragen');
+  $('grindNow').classList.toggle('num', !!b.grind);
+  text($('grindText'), grindText(b, a));
+  const move = a.grind > 0 && !same(a.grind, b.grind);
+  show($('grindUse'), move);
+  text($('grindUse'), move ? `Auf ${short(a.grind)} gestellt` : '');
+  $('grindUse').onclick = () => act($('grindUse'), $('grindMsg'), () => changeBeans((n) => { n.beans[findBean(n.beans, b)].grind = a.grind; }));
+  // Mahlgrad erst nach dem Bezug eingetragen: Der Bezug lässt sich mit einem Klick nachziehen.
+  const last = shots.find((s) => s.bean === b.name);
+  const late = last && last.goal && last.grams && b.grind > 0 && !same(last.grind, b.grind) && last.seq > settings.grinder.since;
+  show($('grindWas'), !!late);
+  text($('grindWas'), late ? `Stand beim letzten Bezug schon auf ${short(b.grind)}` : '');
+  $('grindWas').onclick = () => act($('grindWas'), $('grindMsg'), () => correctShot(last, b.grind));
+  text($('grindEdit'), b.grind ? 'Ändern' : 'Eintragen');
+  $('grindEdit').href = '#bohnen/' + settings.activeBean;
+}
+
+/** Trägt nach, auf welchem Mahlgrad die Mühle bei einem Bezug stand. Die Maschine wertet ihn dann neu aus. */
+async function correctShot(s, grind) {
+  ({ shots, advice = [] } = await api('/api/shots', { seq: s.seq, grind }));
+  await loadSettings(); // die Bohne kann mitgezogen sein
+  paintLast();
+  paintGrind();
+}
+
+async function askShotGrind(s, btn, msg) {
+  let grind = s.grind || settings.beans.find((b) => b.name === s.bean)?.grind || 0;
+  const field = numField({ label: 'Mahlgrad bei diesem Bezug', min: 0.01, max: 500, zero: true, by: settings.grinder.step, get: () => grind, set: (v) => { grind = v; }, help: '0 heißt: nicht bekannt.' });
+  // Enter soll übernehmen; ohne das nähme der Browser den ersten Knopf, also „Abbrechen“.
+  field.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+    e.preventDefault();
+    $('dlg').querySelector('.primary').click();
+  });
+  if (!await ask({ title: 'Wo stand die Mühle?', body: [`${s.bean}, ${shotTime(s.time)}, ${num(s.seconds)} s.`, field, 'Die Empfehlung wird danach neu berechnet.'], ok: 'Übernehmen' })) return;
+  act(btn, msg, async () => {
+    if (Number.isNaN(grind)) throw new Error('Der Mahlgrad muss zwischen 0,01 und 500 liegen.');
+    await correctShot(s, grind);
+    shotNote = 'Mahlgrad berichtigt.';
+    setTimeout(() => { shotNote = ''; }, 5000);
+    if (route[0] === 'bezuege') renderPage();
+  });
+}
+let shotNote = ''; // überlebt den Neuaufbau der Liste
+
 function paintLast() {
   const s = shots[0];
   show($('last'), !!s);
-  if (s) $('last').replaceChildren(h('b', null, 'Letzter Bezug '), `${num(s.seconds)} s${s.grams ? `, ${num(s.grams)} g` : ''}, ${shotTime(s.time).replace(/^[HG]/, (c) => c.toLowerCase())}`);
+  if (s) $('last').replaceChildren(h('b', null, 'Letzter Bezug '), `${num(s.seconds)} s${extractOnly(s) ? `, davon ${num(s.extract)} s Extraktion` : ''}${s.grams ? `, ${num(s.grams)} g` : ''}${s.goal ? ` (Ziel ${s.target ? `${short(s.target)} g in ` : ''}${short(s.goal)} s)` : ''}, ${shotTime(s.time).replace(/^[HG]/, (c) => c.toLowerCase())}`);
 }
 
 $('bOn').onclick = () => {
@@ -773,7 +859,7 @@ window.addEventListener('beforeunload', (e) => { if (draft.size || invalid.size 
 // ---------- Bohnen ----------
 
 let beanEdit = null;
-const cleanBean = ({ name, species, roast, temp, preinfuse, pause, target, targetWeight }) => ({ name, species, roast, temp, preinfuse, pause, target, targetWeight });
+const cleanBean = ({ name, species, roast, temp, preinfuse, pause, target, targetWeight, dose = 18, goal = 0, grind = 0 }) => ({ name, species, roast, temp, preinfuse, pause, target, targetWeight, dose, goal, grind });
 const plainBeans = (list) => list.map(cleanBean);
 
 /** Sucht die Bohne am Inhalt: Ein zweites offenes Fenster kann die Liste inzwischen verschoben haben. */
@@ -810,6 +896,7 @@ function beanList() {
       return h('li', { class: active && 'active' },
         h('h2', null, b.name), h('span', { class: 'temp' }, num(b.effectiveTemp) + ' °C'),
         h('p', { class: 'quiet' }, `${SPECIES[b.species]}, Röstung ${ROAST[b.roast]}${b.preinfuse ? `, Präinfusion ${short(b.preinfuse)} s` : ''}, ${stopRule(b)}`),
+        h('p', { class: 'quiet' }, `${b.grind ? `Mahlgrad ${short(b.grind)}` : 'Mahlgrad nicht eingetragen'}. ${advice[i] ? grindText(b, advice[i]) : ''}`),
         h('div', { class: 'actions' }, active ? h('strong', null, 'Wird verwendet') : use, h('a', { class: 'btn', href: '#bohnen/' + i }, 'Bearbeiten')));
     })),
     msg,
@@ -821,7 +908,7 @@ function beanForm(sub) {
   const old = settings.beans[index];
   if (index >= 0 && !old) { location.replace('#bohnen'); return h('div'); }
   if (!beanEdit || beanEdit.sub !== sub) {
-    beanEdit = { sub, dirty: false, bad: new Set(), old: old && cleanBean(old), bean: old ? cleanBean(old) : { name: '', species: 0, roast: 1, temp: 0, preinfuse: 0, pause: 0, target: 0, targetWeight: 0 } };
+    beanEdit = { sub, dirty: false, bad: new Set(), old: old && cleanBean(old), bean: old ? cleanBean(old) : { name: '', species: 0, roast: 1, temp: 0, preinfuse: 0, pause: 0, target: 0, targetWeight: 36, dose: 18, goal: 0, grind: 0 } };
   }
   const edit = beanEdit;
   const b = edit.bean;
@@ -849,6 +936,7 @@ function beanForm(sub) {
   const tempHint = h('p', { class: 'quiet' });
   const weightHint = h('p', { class: 'warn' });
   const timeHint = h('p', { class: 'quiet' });
+  const goalHint = h('p', { class: 'quiet' });
   const pauseField = field(numField, 'pause', { label: 'Pause danach', unit: 's', min: 0.5, max: 30, zero: true, by: 1, help: 'Die Pumpe steht, der Kaffee quillt.' });
   const hints = () => {
     const rec = RECOMMENDED[b.species][b.roast];
@@ -859,6 +947,9 @@ function beanForm(sub) {
     show(weightHint, noScale);
     text(weightHint, `Die Waage ist gerade nicht verbunden. Ohne Waage stoppt der Bezug ${b.target ? `nach ${short(b.target)} s` : 'nicht von selbst'}.`);
     show(timeHint, b.targetWeight > 0 && b.target > 0);
+    const goal = goalOf(b);
+    const grams = b.targetWeight || 2 * b.dose;
+    text(goalHint, `${b.goal ? 'Ohne eigenen Wert' : 'Berechnet'}: ${goalOf({ ...b, goal: 0 })} s für ${short(grams)} g aus ${short(b.dose)} g Pulver. ${b.goal ? `Mit ${short(goal)} s sind` : 'Das sind'} im Schnitt ${num(grams / goal)} g/s.`);
   };
   text(timeHint, 'Das Gewicht hat Vorrang. Die Zeit gilt nur, wenn die Waage fehlt.');
   const state$ = h('p', { class: 'warn' }, edit.dirty ? 'Noch nicht gespeichert' : '');
@@ -895,8 +986,11 @@ function beanForm(sub) {
       field(choiceField, 'species', { label: 'Sorte', options: SPECIES.map((t, i) => [i, t]) }),
       field(choiceField, 'roast', { label: 'Röstung', options: ROAST.map((t, i) => [i, t]) }),
       h('div', null, optional('temp', () => RECOMMENDED[b.species][b.roast], { label: 'Eigene Brühtemperatur' }, { label: 'Brühtemperatur', unit: '°C', min: lo, max: hi, by: 0.5 }), tempHint),
+      field(numField, 'dose', { label: 'Pulvermenge', unit: 'g', min: 5, max: 30, by: 0.5 }),
       h('div', null, optional('targetWeight', () => 36, { label: 'Nach Gewicht stoppen' }, { label: 'Gewicht in der Tasse', unit: 'g', min: 5, max: 200, by: 1, help: 'Üblich ist das Doppelte der Pulvermenge, zum Beispiel 36 g aus 18 g.' }), weightHint),
-      h('div', null, optional('target', () => 28, { label: 'Nach Zeit stoppen' }, { label: 'Dauer der Extraktion', unit: 's', min: 1, max: 120, by: 1, help: 'Präinfusion und Pause zählen nicht mit.' }), timeHint),
+      h('div', null, optional('goal', () => goalOf(b), { label: 'Eigene Zielzeit', help: 'Danach richtet sich die Empfehlung zum Mahlgrad. Sie stoppt den Bezug nicht.' }, { label: 'Zielzeit', unit: 's', min: 10, max: 90, by: 1, help: 'Ab dem Start der Pumpe, ohne Präinfusion und Pause.' }), goalHint),
+      field(numField, 'grind', { label: 'Mahlgrad', min: 0.01, max: 500, zero: true, by: settings.grinder.step, help: 'Die Zahl, auf der deine Mühle für diese Bohne steht. 0 heißt: nicht eingetragen.' }),
+      h('div', null, optional('target', () => goalOf(b), { label: 'Nach Zeit stoppen' }, { label: 'Dauer der Extraktion', unit: 's', min: 1, max: 120, by: 1, help: 'Präinfusion und Pause zählen nicht mit.' }), timeHint),
       optional('preinfuse', () => 3, { label: 'Präinfusion', help: 'Kurzes Anfeuchten vor dem eigentlichen Bezug.' }, { label: 'Pumpe an für', unit: 's', min: 0.5, max: 30, by: 0.5 }),
       pauseField),
     state$, msg,
@@ -907,15 +1001,19 @@ function beanForm(sub) {
 // ---------- Bezüge ----------
 
 function shotList() {
-  const msg = h('p', { class: 'msg', role: 'status' });
+  const msg = h('p', { class: 'msg ok', role: 'status' }, shotNote);
+  const grindButton = (s) => {
+    const btn = h('button', { class: 'btn', onclick: () => askShotGrind(s, btn, msg) }, s.grind ? 'Mahlgrad ändern' : 'Mahlgrad eintragen');
+    return btn;
+  };
   const clear = h('button', { class: 'btn danger', onclick: async () => {
-    if (await ask({ title: 'Alle Bezüge löschen?', body: 'Die Liste lässt sich nicht wiederherstellen.', ok: 'Löschen', danger: true })) act(clear, msg, async () => { await command('clear_shots'); await loadShots(); });
+    if (await ask({ title: 'Alle Bezüge löschen?', body: 'Die Liste lässt sich nicht wiederherstellen. Die Empfehlung zum Mahlgrad beginnt neu, das Gelernte über die Mühle bleibt.', ok: 'Löschen', danger: true })) act(clear, msg, async () => { await command('clear_shots'); await loadShots(); });
   } }, 'Liste löschen');
   return h('div', { class: 'page' },
     h('h1', null, 'Bezüge'),
     shots.length ? h('ul', { class: 'shots' }, shots.map((s) => h('li', null,
       h('span', { class: 'name' }, s.bean), h('span', { class: 't' }, num(s.seconds) + ' s'), h('span', { class: 't' }, s.grams ? num(s.grams) + ' g' : '–'),
-      h('span', { class: 'quiet' }, `${shotTime(s.time)}. Start bei ${num(s.startC)} °C, tiefster Wert ${num(s.minC)} °C (${num(s.startC - s.minC)} K Einbruch)${s.grams ? '' : ', ohne Waage'}`)))) :
+      h('span', { class: 'quiet' }, `${shotTime(s.time)}. Start bei ${num(s.startC)} °C, tiefster Wert ${num(s.minC)} °C (${num(s.startC - s.minC)} K Einbruch)${s.grams ? '' : ', ohne Waage'}. ${shotGoal(s)}`), s.goal > 0 && h('div', { class: 'actions' }, grindButton(s))))) :
       h('p', null, 'Noch kein Bezug aufgezeichnet. Bezüge ab 5 Sekunden erscheinen hier von selbst.'),
     msg, shots.length > 0 && h('div', { class: 'actions' }, clear));
 }
@@ -1043,8 +1141,31 @@ function scalePage() {
       B('scale.enabled', { label: 'Waage verwenden' }),
       B('scale.autoTare', { label: 'Beim Bezug automatisch tarieren' }),
       B('scale.timer', { label: 'Timer der Waage mitlaufen lassen' }),
-      N('scale.drip', { label: 'Nachlauf', unit: 'g', min: 0, max: 10, by: 0.1, help: 'So viel tropft nach dem Pumpenstopp noch in die Tasse. Die Maschine stoppt um diesen Wert früher und lernt ihn nach jedem Bezug nach.' })),
+      N('scale.lag', { label: 'Nachtropfzeit', unit: 's', min: 0, max: 4, by: 0.1, help: 'Um diese Zeit stoppt die Pumpe früher, damit das Gewicht am Ende passt. Darin stecken das Nachtropfen und die Verzögerung der Waage. Ist zu viel in der Tasse, höher stellen.' }),
+      B('scale.learnLag', { label: 'Nachtropfzeit selbst nachlernen', help: 'Die Maschine passt den Wert nach jedem Bezug an. Lass die Tasse dafür stehen, bis nichts mehr tropft.' })),
     h('p', { class: 'quiet' }, 'Das Zielgewicht stellst du bei der jeweiligen Bohne ein.'),
+  ];
+}
+
+function grinderPage() {
+  const msg = h('p', { class: 'msg', role: 'status' });
+  const learned = h('p', null);
+  const reset = h('button', { class: 'btn', onclick: async () => {
+    if (!await ask({ title: 'Mühle neu lernen?', body: 'Sinnvoll nach einem Wechsel der Mühle oder der Mahlscheiben. Bisherige Bezüge zählen dann nicht mehr für die Empfehlung. Trag danach bei deinen Bohnen den neuen Mahlgrad ein.', ok: 'Neu lernen' })) return;
+    act(reset, msg, async () => { applySettings(await api('/api/settings', { grinder: { slope: 0, trust: 0, since: state.shotSeq } })); return 'Die Maschine lernt die Mühle ab jetzt neu.'; });
+  } }, 'Mühle neu lernen');
+  live = () => {
+    const { effect, trust } = settings.grinder;
+    text(learned, `Ein Schritt feiner macht den Bezug etwa ${num(effect * 100, 0)} % langsamer. ${trust > 0 ? 'Das ist aus deinen Bezügen gelernt.' : 'Das ist noch eine Annahme. Sobald du den Mahlgrad verstellst und danach einen Kaffee beziehst, lernt die Maschine den echten Wert.'}`);
+    reset.disabled = stale;
+  };
+  return [
+    h('p', null, 'Trag bei jeder Bohne den Mahlgrad ein. Nach jedem Bezug mit Waage vergleicht die Maschine die Zeit mit der Zielzeit und sagt dir, ob und wie weit du die Mühle verstellen solltest.'),
+    learned, h('div', { class: 'actions' }, reset), msg,
+    h('div', { class: 'fields' },
+      N('grinder.step', { label: 'Kleinster Schritt', min: 0.01, max: 10, by: 0.1, help: 'Die kleinste Verstellung auf deiner Skala, zum Beispiel 1 bei einer Mühle mit Rasten oder 0,1 bei einer stufenlosen.' }),
+      C('grinder.finerIsLower', { label: 'Feiner mahlen heißt', options: [[true, 'kleinere Zahl'], [false, 'größere Zahl']], help: 'Änderst du das, lernt die Maschine die Mühle neu.' })),
+    h('p', { class: 'quiet' }, 'Verglichen werden nur Bezüge mit gleicher Bohne und gleicher Pulvermenge. Die Mühle hält etwas altes Mahlgut zurück, deshalb nach dem Verstellen erst etwa 3 g durchmahlen und wegwerfen.'),
   ];
 }
 
@@ -1276,7 +1397,8 @@ function backupPage() {
     if (!data || !Array.isArray(data.beans) || !data.pid) { text(msg, 'Das ist keine Sicherung dieser Maschine.'); return; }
     const { limits, hw, ...rest } = data;
     rest.beans = plainBeans(rest.beans);
-    if (rest.scale) { const { name, address, ...scale } = rest.scale; rest.scale = scale; }
+    if (rest.scale) { const { name, address, drip, ...scale } = rest.scale; rest.scale = scale; }
+    if (rest.grinder) { const { since, ...grinder } = rest.grinder; rest.grinder = grinder; } // zählt Bezüge dieser einen Maschine
     if (!await ask({ title: 'Einstellungen ersetzen?', body: [`Die Sicherung enthält ${rest.beans.length === 1 ? '1 Bohne' : rest.beans.length + ' Bohnen'}: ${rest.beans.map((b) => b.name).join(', ')}.`, 'Alle jetzigen Einstellungen und Bohnen werden ersetzt. Die Angaben zur Verdrahtung bleiben, wie sie sind.'], ok: 'Ersetzen', danger: true })) return;
     act(load, msg, async () => { applySettings(await api('/api/settings', rest)); draft.clear(); invalid.clear(); paintSavebar(); return 'Einstellungen wiederhergestellt.'; });
   } }, 'Wiederherstellen');
@@ -1323,6 +1445,7 @@ const PAGES = {
     h('p', null, 'Die originale Heizlampe hängt direkt an der Heizung. Sie leuchtet, solange geheizt wird. Damit du ohne Display siehst, wann die Brühtemperatur erreicht ist, kann die Maschine die Lampe kurz blinken lassen.'),
     h('div', { class: 'fields' }, C('lamp', { label: 'Wenn die Maschine bereit ist', stack: true, options: [[0, 'Kein Signal, die Lampe zeigt nur das Heizen'], [1, 'Einmal blinken, sobald die Temperatur erreicht ist'], [2, 'Regelmäßig blinken, solange sie bereit ist']] })),
     h('p', { class: 'quiet' }, 'Lange an heißt: heizt. Kurzes Blinken heißt: bereit. Das Blinken nutzt nur die Leistung, die zum Warmhalten ohnehin nötig ist.')]],
+  muehle: ['Mühle', () => settings.grinder.trust > 0 ? 'gelernt' : '', grinderPage],
   waage: ['Waage', () => settings.scale.enabled ? settings.scale.name || 'noch keine gefunden' : 'aus', scalePage],
   schalten: ['Ein- und Ausschalten', () => settings.standbyEnabled ? `aus nach ${short(settings.standbyMin)} min` : 'bleibt an', () => [h('div', { class: 'fields' },
     B('standbyEnabled', { label: 'Automatisch ausschalten' }),
@@ -1336,7 +1459,7 @@ const PAGES = {
   sicherung: ['Sicherung', () => '', backupPage],
   system: ['System', () => '', systemPage],
 };
-const GROUPS = [['Brühen', ['regelung', 'aufheizen', 'dampf', 'lampe', 'waage']], ['Betrieb und Pflege', ['schalten', 'spuelen']], ['Gerät', ['hardware', 'wlan', 'passwort', 'update', 'sicherung', 'system']]];
+const GROUPS = [['Brühen', ['regelung', 'aufheizen', 'dampf', 'lampe', 'waage', 'muehle']], ['Betrieb und Pflege', ['schalten', 'spuelen']], ['Gerät', ['hardware', 'wlan', 'passwort', 'update', 'sicherung', 'system']]];
 
 function settingsView(sub) {
   const key = PAGES[sub] ? sub : 'regelung';

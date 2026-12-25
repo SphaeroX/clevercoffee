@@ -47,7 +47,7 @@ Sicherheitsthermostat (165 °C) und Dampfthermostat (140 °C) bleiben in Reihe z
 
 - Gesucht wird nur, wenn die Maschine an ist. Die erste gefundene Waage wird gemerkt, danach verbindet sich die Firmware nur noch mit ihr, bis sie im Webinterface vergessen wird.
 - Bezugsstart: Tara (falls aktiv) und Timer. Das Shotgewicht zählt ab dem Ruhewert, auch wenn die Waage das Tara nicht ausführt.
-- Stopp nach Gewicht: sobald `shotG + dripG` das Ziel erreicht. `dripG` (Nachlauf) wird nach jedem Bezug aus dem Endgewicht in kleinen, begrenzten Schritten nachgelernt.
+- Stopp nach Gewicht: sobald `shotG + Fluss * lagS` das Ziel erreicht. `lagS` (Nachtropfzeit) steckt Nachtropfen und Verzögerung der Waage zusammen. Eine Zeit statt fester Gramm, weil bei schnellem Fluss mehr nachläuft. Mit `learnLag` wird sie nach jedem Bezug aus dem Endgewicht in kleinen, begrenzten Schritten nachgelernt.
 - Sind Zeit- und Gewichtsziel gesetzt, gewinnt das Gewicht. Die Zeit gilt nur, wenn die Waage fehlt.
 - Verbindung weg im Bezug: Zeitziel, falls gesetzt, sonst Hochrechnung mit dem letzten gemessenen Fluss. Ohne beides stoppt der Schalter oder die 120-s-Grenze.
 - Vorhandenes Gerät: **Bookoo** (Mini oder Ultra, gleiches Grundprotokoll). Dieser Pfad hat Vorrang vor allen anderen Waagen.
@@ -57,6 +57,15 @@ Sicherheitsthermostat (165 °C) und Dampfthermostat (140 °C) bleiben in Reihe z
   - Messwert, 20 Byte: `03 0B`, Zeit ms (3), Anzeigeeinheit (Ultra: 1 = g, 2 = oz; das Gewicht kommt trotzdem immer in Gramm), Vorzeichen (`2B`/`2D` laut alter Bibliothek), Gewicht x100 (3), Flussvorzeichen, Fluss x100 (2), Akku %, Standby (2), Summer, Glättung, Reserve, Prüfsumme. Falsche Prüfsumme: Paket verwerfen.
   - Andere Pakettypen (`0C`, `0D`, `0F`) ignorieren. Die Acaia-Befehle „Identify“ und „Notification Request“ nicht an Bookoo senden.
 - Eine fehlende oder gestörte Waage darf Heizen und Brühen nie blockieren.
+
+## Zielzeit und Mahlgrad
+
+- `goalTime()` in `components/core/types.cpp` rechnet die Zielzeit aus Röstung, Pulvermenge und Zielgewicht. Eine eigene Zielzeit der Bohne hat Vorrang.
+- `components/core/grind.cpp` rechnet die Empfehlung. Modell: Der Logarithmus der Extraktionszeit (auf das Zielgewicht umgerechnet) hängt linear vom Mahlgrad ab. Die Steigung gehört zur Mühle und wird über alle Bohnen gelernt, der Abstand gehört zur Bohne und kommt aus ihren letzten Bezügen.
+- `Grinder::slope` und `trust` sind der gelernte Stand. Neue Bezüge verschieben ihn nach ihrem Gewicht, Startwert sind 6 % je Schritt. Dreht der Nutzer die Richtung der Skala um, beginnt das Lernen neu. Bei einer neuen Mühle setzt das Webinterface zusätzlich `since` auf die Nummer des letzten Bezugs, ältere zählen dann nicht mehr.
+- Solange die Mühle unbekannt ist, geht ein Vorschlag höchstens drei Schritte weit.
+- Es zählen nur Bezüge mit Waage, passender Menge und eingetragenem Mahlgrad. Über 4 g/s im Schnitt gilt als Spülen. Ohne Zielgewicht wird auf das Doppelte der Pulvermenge umgerechnet. Ohne Mahlgrad sagt die Empfehlung nur „feiner“ oder „gröber“.
+- Das ist kein Messwert für die Extraktionsausbeute. Dafür bräuchte es ein Refraktometer.
 
 ## Sicherheit
 
@@ -94,7 +103,8 @@ Fehler: passender Statuscode und `{"error":"Text auf Deutsch"}`.
 | POST | `/api/settings` | Teilobjekt; Arrays (`beans`) werden komplett ersetzt; Antwort = neuer Stand. Geänderte Verdrahtung: siehe unten |
 | POST | `/api/cmd` | `{"cmd":"..."}` |
 | GET | `/api/history` | `{"dt":2,"temp":[..],"set":[..],"power":[..]}`, ältester Wert zuerst, höchstens 900 |
-| GET | `/api/shots` | `{"shots":[{"seq","time","seconds","startC","minC","setC","grams","bean"}]}`, neuester zuerst, höchstens 30 |
+| GET | `/api/shots` | `{"shots":[{"seq","time","seconds","extract","startC","minC","setC","grams","goal","target","dose","grind","bean"}],"advice":[{"hint","seconds","grind","shots"}]}`, Bezüge neuester zuerst, höchstens 30. `extract` ist die Zeit ohne Präinfusion und Pause, 0 heißt nicht bekannt. `advice` hat einen Eintrag je Bohne, `hint` ist `none`, `check` (seit dem letzten Bezug verstellt), `fits`, `finer` oder `coarser` |
+| POST | `/api/shots` | `{"seq":12,"grind":10.5}` berichtigt den Mahlgrad eines Bezugs (0 = unbekannt), Antwort wie GET. Der neueste Bezug wird dabei neu ausgewertet, ohne doppelt zu zählen; 409, wenn es den Bezug nicht mehr gibt |
 | GET | `/api/info` | `{"version","idf","uptimeS","heapFree","ip","ssid","rssi","hostname","reset","ap","authEnabled","scale","importNotes":[..]}` |
 | GET | `/api/wifi/scan` | `{"networks":[{"ssid","rssi","secure"}]}` |
 | POST | `/api/wifi` | `{"ssid","password"}`; die Antwort kommt noch über das alte Netz, danach Neustart |
@@ -125,17 +135,20 @@ Befehle: `on`, `off`, `steam_on`, `steam_off`, `backflush_start`, `backflush_sto
 ```json
 {"hw":{"confirmed":true,"sensor":0,"heaterActiveHigh":true,"pumpActiveHigh":true,"valveActiveHigh":true,
   "brew":{"enabled":true,"toggle":true,"normallyClosed":false},"steam":{},"power":{}},
- "beans":[{"name":"Meine Bohne","species":0,"roast":1,"temp":0,"effectiveTemp":93,"preinfuse":0,"pause":0,"target":0,"targetWeight":0}],
+ "beans":[{"name":"Meine Bohne","species":0,"roast":1,"temp":0,"effectiveTemp":93,"preinfuse":0,"pause":0,"target":0,"targetWeight":0,"dose":18,"goal":0,"effectiveGoal":28,"grind":0}],
  "activeBean":0,"pid":{"kp":6,"ti":280,"td":20},
  "plant":{"valid":true,"gain":0.00419,"delay":38.7,"loss":0.000237,"ambient":22},
  "sensorOffset":0,"steamTemp":120,"brewBoost":45,"warmupBoost":0,"groupTau":6,"coast":30,"readyBand":0.5,
  "lamp":2,"powerOn":0,"standbyEnabled":true,"standbyMin":35,
- "scale":{"enabled":true,"autoTare":true,"timer":true,"drip":2.0,"name":"","address":""},
+ "scale":{"enabled":true,"autoTare":true,"timer":true,"lag":1.2,"learnLag":true,"name":"","address":""},
+ "grinder":{"step":1,"finerIsLower":true,"slope":0,"trust":0,"since":0,"effect":0.06},
  "backflush":{"cycles":5,"fill":5,"flush":10},"hostname":"silvia",
  "limits":{"brewTemp":[80,105],"steamTemp":[110,135]}}
 ```
 
-`effectiveTemp`, `limits`, `scale.name` und `scale.address` sind nur lesbar.
+`effectiveTemp`, `effectiveGoal`, `grinder.effect`, `limits`, `scale.name` und `scale.address` sind nur lesbar.
+
+`goal` 0 heißt berechnet, `grind` 0 heißt nicht eingetragen. `scale.drip` aus alten Sicherungen wird angenommen und übergangen.
 
 Weicht `hw` im `POST` vom gespeicherten Stand ab, gehören Speichern und Neustart untrennbar zusammen:
 

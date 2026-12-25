@@ -27,6 +27,7 @@ Wer einen anderen Aufbau hat, sollte diese Firmware nicht aufspielen: Eine abwei
 - Temperaturregelung mit vorausschauendem Aufheizen, Ausgleich beim Bezug und Autotune
 - Bohnen mit Röstgrad im Webinterface wählen, die Temperatur stellt sich danach ein
 - Bezug nach Zeit oder Gewicht mit einer Bluetooth-Waage (Bookoo, auch Acaia, Decent, WeighMyBru und Felicita)
+- Mahlgrad je Bohne: Nach jedem Bezug mit Waage steht da, ob er passt oder wie weit die Mühle zu verstellen ist
 - Die originale Heizlampe blinkt, wenn die Maschine bereit ist
 - Rückspülprogramm, Dampf, automatisches Ausschalten, Bezugsliste
 - Update über WLAN, Sicherung der Einstellungen
@@ -112,6 +113,25 @@ Boiler- und Gruppentemperatur werden im Betrieb höchstens einmal pro Minute ges
 | Robusta | 92 °C | 90 °C | 87 °C |
 
 Das sind Startwerte. Für jede Bohne kann stattdessen eine eigene Temperatur gesetzt werden.
+
+### Zielzeit und Mahlgrad
+
+Jede Bohne hat eine Zielzeit. Ohne eigene Angabe wird sie berechnet: 30 s (hell), 28 s (mittel) oder 26 s (dunkel) bei doppelt so viel Kaffee wie Pulver, zum Beispiel 36 g aus 18 g. Soll mehr oder weniger in die Tasse, ändert sich die Zeit im gleichen Verhältnis, begrenzt auf 20 bis 40 s. Die Zielzeit stoppt den Bezug nicht, das macht weiter das Gewicht.
+
+1. Unter *Einstellungen → Mühle* den kleinsten Schritt der Skala eintragen und ob eine kleinere Zahl feiner mahlt.
+2. Bei der Bohne den Mahlgrad eintragen, auf dem die Mühle steht.
+3. Mit Waage beziehen. Auf der Startseite steht danach, ob der Mahlgrad passt oder welche Einstellung besser wäre.
+4. Mühle verstellen und den Vorschlag mit einem Klick übernehmen.
+
+Mahlgrad vergessen? Unter *Bezüge* lässt er sich bei jedem Bezug nachtragen oder ändern, die Empfehlung wird dann neu berechnet. Steht die Bohne noch auf demselben falschen Wert, wird sie mit berichtigt.
+
+Am Anfang rechnet die Maschine mit 6 % mehr Zeit je Schritt feiner. Aus Bezügen derselben Bohne mit verschiedenen Mahlgraden lernt sie, wie stark die eigene Mühle wirkt. Gleiche Pulvermenge und gleiches Andrücken sind dafür wichtig. Nach dem Verstellen erst etwa 3 g durchmahlen und wegwerfen, sonst steckt noch altes Mahlgut in der Mühle.
+
+Bewertet wird nur, wie schnell der Kaffee läuft. Wie viel tatsächlich aus dem Pulver gelöst wurde, lässt sich damit nicht messen, dafür bräuchte es ein Refraktometer. Am Ende entscheidet der Geschmack: Ist der Kaffee bitter, die Zielzeit verkürzen, ist er sauer, verlängern.
+
+### Nachtropfzeit
+
+Nach dem Abschalten der Pumpe läuft noch etwas nach, und die Waage meldet das Gewicht leicht verspätet. Die Maschine stoppt deshalb um die Nachtropfzeit früher (Standard 1,2 s). Sie lernt den Wert nach jedem Bezug selbst nach. Unter *Einstellungen → Waage* lässt er sich ändern oder das Lernen abschalten.
 
 ### WLAN
 

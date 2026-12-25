@@ -3,6 +3,7 @@
 #include "json_writer.h"
 
 #include "cJSON.h"
+#include "core/grind.h"
 
 #include <algorithm>
 #include <cmath>
@@ -96,6 +97,10 @@ std::string write(const AppConfig& c, bool stored) {
             .number("pause", b.pauseS)
             .number("target", b.targetS)
             .number("targetWeight", b.targetG)
+            .number("dose", b.doseG)
+            .number("goal", b.goalS);
+        if (!stored) w.number("effectiveGoal", goalTime(b));
+        w.number("grind", b.grind)
             .endObject();
     }
     w.endArray();
@@ -124,10 +129,20 @@ std::string write(const AppConfig& c, bool stored) {
         .boolean("enabled", s.scale.enabled)
         .boolean("autoTare", s.scale.autoTare)
         .boolean("timer", s.scale.timer)
-        .number("drip", s.scale.dripG)
+        .number("lag", s.scale.lagS)
+        .boolean("learnLag", s.scale.learnLag)
         .string("name", s.scale.name)
         .string("address", s.scale.address)
         .endObject();
+    w.beginObject("grinder")
+        .number("step", s.grinder.step)
+        .boolean("finerIsLower", s.grinder.finerIsLower)
+        .number("slope", s.grinder.slope)
+        .number("trust", s.grinder.trust)
+        .integer("since", static_cast<int>(s.grinder.since));
+    // Nur zur Anzeige: so viel langsamer wird ein Bezug mit einem Schritt feiner.
+    if (!stored) w.number("effect", std::exp(grindSlope(s.grinder) * s.grinder.step) - 1);
+    w.endObject();
     w.beginObject("backflush")
         .integer("cycles", s.backflushCycles)
         .number("fill", s.backflushFillS)
@@ -173,7 +188,7 @@ class Reader {
     void read(const cJSON* root) {
         if (!object(root, "",
                     {"hw", "beans", "activeBean", "pid", "plant", "sensorOffset", "steamTemp", "brewBoost", "warmupBoost",
-                     "groupTau", "coast", "readyBand", "lamp", "powerOn", "standbyEnabled", "standbyMin", "scale", "backflush",
+                     "groupTau", "coast", "readyBand", "lamp", "powerOn", "standbyEnabled", "standbyMin", "scale", "grinder", "backflush",
                      "hostname", "limits"})) {
             return;
         }
@@ -209,15 +224,25 @@ class Reader {
         boolean(root, "standbyEnabled", s_.standbyEnabled);
         number(root, "standbyMin", s_.standbyMin);
         if (const cJSON* scale = child(root, "scale");
-            scale && object(scale, "scale", {"enabled", "autoTare", "timer", "drip", "name", "address"})) {
+            scale && object(scale, "scale", {"enabled", "autoTare", "timer", "lag", "learnLag", "drip", "name", "address"})) {
             boolean(scale, "enabled", s_.scale.enabled);
             boolean(scale, "autoTare", s_.scale.autoTare);
             boolean(scale, "timer", s_.scale.timer);
-            number(scale, "drip", s_.scale.dripG);
+            // "drip" (Nachlauf in Gramm) steht noch in alten Sicherungen und wird ueberlesen.
+            number(scale, "lag", s_.scale.lagS);
+            boolean(scale, "learnLag", s_.scale.learnLag);
             if (!strict_) {
                 text(scale, "name", s_.scale.name, sizeof s_.scale.name);
                 text(scale, "address", s_.scale.address, sizeof s_.scale.address);
             }
+        }
+        if (const cJSON* grinder = child(root, "grinder");
+            grinder && object(grinder, "grinder", {"step", "finerIsLower", "slope", "trust", "since", "effect"})) {
+            number(grinder, "step", s_.grinder.step);
+            boolean(grinder, "finerIsLower", s_.grinder.finerIsLower);
+            number(grinder, "slope", s_.grinder.slope);
+            number(grinder, "trust", s_.grinder.trust);
+            integer(grinder, "since", s_.grinder.since, 0, 1000000000);
         }
         if (const cJSON* flush = child(root, "backflush"); flush && object(flush, "backflush", {"cycles", "fill", "flush"})) {
             integer(flush, "cycles", s_.backflushCycles, 1, 255);
@@ -303,11 +328,12 @@ class Reader {
         return true;
     }
 
-    void integer(const cJSON* node, const char* key, uint8_t& target, int min, int max) {
+    template <typename Int>
+    void integer(const cJSON* node, const char* key, Int& target, int min, int max) {
         int value = 0;
         const cJSON* item = child(node, key);
         if (item && whole(node, key, item, min, max, value)) {
-            target = static_cast<uint8_t>(value);
+            target = static_cast<Int>(value);
             checkRange(node, key);
         }
     }
@@ -361,7 +387,8 @@ class Reader {
         for (const cJSON* node = beans->child; node; node = node->next, ++i) {
             const std::string name = "beans[" + std::to_string(i) + "]";
             if (!object(node, name.c_str(),
-                        {"name", "species", "roast", "temp", "effectiveTemp", "preinfuse", "pause", "target", "targetWeight"})) {
+                        {"name", "species", "roast", "temp", "effectiveTemp", "preinfuse", "pause", "target", "targetWeight",
+                         "dose", "goal", "effectiveGoal", "grind"})) {
                 continue;
             }
             Bean& b = s_.beans[i];
@@ -374,6 +401,9 @@ class Reader {
             number(node, "pause", b.pauseS);
             number(node, "target", b.targetS);
             number(node, "targetWeight", b.targetG);
+            number(node, "dose", b.doseG);
+            number(node, "goal", b.goalS);
+            number(node, "grind", b.grind);
         }
     }
 

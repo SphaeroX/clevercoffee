@@ -4,6 +4,7 @@
 #include "logic/legacy_import.h"
 #include "logic/own_host.h"
 #include "logic/sensor_codec.h"
+#include "logic/json_writer.h"
 #include "logic/state_json.h"
 
 #include "cJSON.h"
@@ -189,10 +190,10 @@ bool patch(AppConfig& c, const std::string& text, std::string* error = nullptr) 
 void testSettings() {
     AppConfig c;
     CHECK(patch(c, "{}"));
-    CHECK(patch(c, R"({"steamTemp":125,"readyBand":0.8,"pid":{"kp":7.5},"scale":{"drip":1.5},"lamp":1})"));
+    CHECK(patch(c, R"({"steamTemp":125,"readyBand":0.8,"pid":{"kp":7.5},"scale":{"lag":1.5,"drip":2.4},"lamp":1})"));
     CHECK(near(c.machine.readyBandK, 0.8f) && !patch(c, R"({"readyBand":3})"));
     CHECK(near(c.machine.steamTempC, 125) && near(c.machine.pid.kp, 7.5f) && near(c.machine.pid.ti, Settings{}.pid.ti));
-    CHECK(near(c.machine.scale.dripG, 1.5f) && c.machine.scale.autoTare && c.machine.lamp == LampMode::Once);
+    CHECK(near(c.machine.scale.lagS, 1.5f) && c.machine.scale.autoTare && c.machine.lamp == LampMode::Once);
 
     std::string error;
     CHECK(!patch(c, R"({"brewBoost":50,"steamTemp":500})", &error));
@@ -212,6 +213,11 @@ void testSettings() {
         }
     }
     CHECK(!patch(c, R"({"beans":[{"name":"0123456789012345678901234567890123"}]})"));
+    CHECK(patch(c, R"({"grinder":{"step":0.25,"finerIsLower":false},"beans":[{"name":"A","targetWeight":38,"dose":19,"grind":12.25,"effectiveGoal":99}]})"));
+    CHECK(near(c.machine.grinder.step, 0.25f) && !c.machine.grinder.finerIsLower && near(c.machine.beans[0].grind, 12.25f));
+    CHECK(near(c.machine.beans[0].doseG, 19) && c.machine.beans[0].goalS == 0 && settingsJson(c).find("\"effectiveGoal\":28") != std::string::npos);
+    CHECK(patch(c, R"({"grinder":{"since":70000}})") && c.machine.grinder.since == 70000 && !patch(c, R"({"grinder":{"since":-1}})"));
+    CHECK(!patch(c, R"({"grinder":{"step":0}})") && !patch(c, R"({"beans":[{"name":"A","goal":200}]})"));
     std::string deep(3000, '[');
     CHECK(!patch(c, deep));
     CHECK(!patch(c, "{\"beans\":" + deep + "}"));
@@ -322,6 +328,21 @@ void testStateJson() {
     }
     CHECK(cJSON_GetArraySize(root) == fields);
     cJSON_Delete(root);
+
+    Settings s;
+    s.beanCount = 2;
+    std::strcpy(s.beans[1].name, "B");
+    s.beans[0].targetG = 36;
+    Shot shot;
+    std::strcpy(shot.bean, s.beans[0].name);
+    shot.extractS = 18;
+    shot.grams = 36;
+    shot.doseG = 18;
+    JsonWriter w;
+    w.beginObject();
+    writeAdvice(w, s, &shot, 1);
+    w.endObject();
+    CHECK(w.str() == R"({"advice":[{"hint":"finer","seconds":18.0,"grind":0,"shots":1},{"hint":"none","seconds":0.0,"grind":0,"shots":0}]})");
     CHECK(std::string(faultName(Fault::HeaterStuck)) == "heaterstuck" && std::string(faultName(Fault::HeatTimeout)) == "heattimeout");
 }
 

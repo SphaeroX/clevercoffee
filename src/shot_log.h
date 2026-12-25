@@ -20,6 +20,8 @@ void restore(const Log& log);
 /// Aus der Regeltask: vergibt die laufende Nummer und die Uhrzeit.
 void add(Shot shot);
 void clear();
+/// Berichtigt den Mahlgrad eines Bezugs; false, wenn es ihn nicht mehr gibt.
+bool setGrind(uint32_t seq, float grind);
 uint32_t lastSeq();
 void copy(Log& out);
 

@@ -391,11 +391,38 @@ esp_err_t getShots(httpd_req_t* req) {
             .fixed("minC", s.minC, 1)
             .fixed("setC", s.setC, 1)
             .fixed("grams", s.grams, 1)
+            .fixed("extract", s.extractS, 1)
+            .fixed("goal", s.goalS, 1)
+            .fixed("target", s.targetG, 1)
+            .fixed("dose", s.doseG, 1)
+            .number("grind", s.grind)
             .string("bean", s.bean)
             .endObject();
     }
-    w.endArray().endObject();
+    w.endArray();
+    // Eine Empfehlung je Bohne, in der Reihenfolge der Einstellungen.
+    const auto config = std::make_unique<AppConfig>(control::config());
+    writeAdvice(w, config->machine, log->shots.data(), log->count);
+    w.endObject();
     return sendJson(req, w.str());
+}
+
+/// {"seq":12,"grind":10.5}: Mahlgrad eines Bezugs berichtigen, 0 = unbekannt. Antwort wie GET.
+esp_err_t postShots(httpd_req_t* req) {
+    std::string body;
+    if (!readBody(req, body)) return ESP_FAIL;
+    const JsonPtr root(parseJson(body.data(), body.size()));
+    const cJSON* seq = cJSON_GetObjectItemCaseSensitive(root.get(), "seq");
+    const cJSON* grind = cJSON_GetObjectItemCaseSensitive(root.get(), "grind");
+    if (!cJSON_IsNumber(seq) || !(seq->valuedouble >= 1 && seq->valuedouble <= UINT32_MAX) || !cJSON_IsNumber(grind) ||
+        !(grind->valuedouble == 0 || (grind->valuedouble >= 0.01 && grind->valuedouble <= kMaxGrind))) {
+        return sendError(req, kBadRequest, "Der Mahlgrad muss zwischen 0,01 und 500 liegen, oder 0 für unbekannt");
+    }
+    switch (control::correctGrind(static_cast<uint32_t>(seq->valuedouble), static_cast<float>(grind->valuedouble))) {
+    case control::Result::Ok: return getShots(req);
+    case control::Result::Rejected: return sendError(req, kConflict, "Diesen Bezug gibt es nicht mehr");
+    default: return sendError(req, kUnavailable, "Die Steuerung antwortet nicht");
+    }
 }
 
 esp_err_t getInfo(httpd_req_t* req) {
@@ -572,6 +599,7 @@ constexpr Route kRoutes[] = {
     {"/api/cmd", HTTP_POST, postCommand},
     {"/api/history", HTTP_GET, getHistory},
     {"/api/shots", HTTP_GET, getShots},
+    {"/api/shots", HTTP_POST, postShots},
     {"/api/info", HTTP_GET, getInfo},
     {"/api/wifi/scan", HTTP_GET, getWifiScan},
     {"/api/wifi", HTTP_POST, postWifi},

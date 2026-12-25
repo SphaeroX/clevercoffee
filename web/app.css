@@ -121,6 +121,10 @@ ol.bullets { padding-left: 1.6em; list-style: decimal; }
 .bean label, .scale > span { font-weight: 650; }
 select, .field input, .plain { width: 100%; min-height: 48px; padding: 8px 12px; background: var(--plate); border: 1px solid var(--edge); border-radius: 6px; }
 select { text-overflow: ellipsis; }
+.grind { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 16px; }
+.grind p, .grind .actions { grid-column: 1 / -1; }
+.grind .actions { margin-top: 6px; }
+.grind output { font: 400 1.7rem/1.2 var(--num); }
 .scale { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .scale output { margin-left: auto; font-variant-numeric: tabular-nums; }
 .scale output.num { font: 400 1.7rem/1.2 var(--num); }
@@ -176,7 +180,8 @@ th:first-child, td:first-child { text-align: left; padding-left: 0; }
 .shots li { display: grid; grid-template-columns: 1fr auto auto; gap: 0 18px; padding: 12px 0; border-top: 1px solid var(--line); align-items: baseline; }
 .shots .t { font: 400 1.6rem/1.2 var(--num); font-variant-numeric: tabular-nums; text-align: right; min-width: 3.4em; }
 .shots .name { font-weight: 650; overflow-wrap: anywhere; }
-.shots .quiet { grid-column: 1 / -1; }
+.shots .quiet, .shots .actions { grid-column: 1 / -1; }
+.shots .actions { margin-top: 6px; }
 
 .fields { display: grid; }
 .field { display: grid; gap: 6px; padding: 16px 0; border-top: 1px solid var(--line); min-width: 0; border-width: 1px 0 0; margin: 0; }

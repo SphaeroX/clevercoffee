@@ -37,7 +37,21 @@ void outputs::lockOff() { s_locked = true; }
 void outputs::unlock() { s_locked = false; }
 sensor::Sample sensor::read() { return {.valid = true, .celsius = 85}; }
 switches::State switches::take() { return {.brew = s_brewSwitch, .steam = false, .power = false}; }
-void shot_log::add(Shot) {}
+namespace {
+shot_log::Log s_log;
+}
+void shot_log::add(Shot shot) {
+    for (size_t i = s_log.shots.size() - 1; i > 0; --i) s_log.shots[i] = s_log.shots[i - 1];
+    s_log.shots[0] = shot;
+    ++s_log.count;
+}
+void shot_log::copy(Log& out) { out = s_log; }
+bool shot_log::setGrind(uint32_t seq, float grind) {
+    for (uint32_t i = 0; i < s_log.count; ++i) {
+        if (s_log.shots[i].seq == seq) return s_log.shots[i].grind = grind, true;
+    }
+    return false;
+}
 void store::configChanged() {}
 void history::add(std::optional<float>, float, float) {}
 void scale::setActive(bool) {}
@@ -113,6 +127,67 @@ void testHardwareChange() {
     checkReleased(before);
 }
 
+Shot pastShot(uint32_t seq, float seconds, float grind) {
+    Shot s;
+    s.seq = seq;
+    s.seconds = s.extractS = seconds;
+    s.grams = s.targetG = 36;
+    s.doseG = 18;
+    s.goalS = 28;
+    s.grind = grind;
+    std::strcpy(s.bean, control::config().machine.beans[0].name);
+    return s;
+}
+
+void setBean(float grind) {
+    uint32_t revision = 0;
+    AppConfig next = control::config(&revision);
+    next.machine.beans[0].grind = grind;
+    CHECK(control::applyConfig(next, revision) == Result::Ok);
+}
+
+void testCorrectGrind() {
+    s_log = {};
+    s_log.count = 2;
+    s_log.shots[0] = pastShot(8, 28, 12);   // Muehle war schon auf 9, eingetragen war noch 12
+    s_log.shots[1] = pastShot(7, 22, 12);
+    setBean(12);
+    CHECK(control::correctGrind(99, 9) == Result::Rejected);
+    CHECK(control::config().machine.grinder.trust == 0);
+
+    // Ohne den Stand davor (nach einem Neustart) wird nur berichtigt, nicht noch einmal gelernt.
+    CHECK(control::correctGrind(8, 9) == Result::Ok);
+    CHECK(s_log.shots[0].grind == 9 && control::config().machine.beans[0].grind == 9);
+    CHECK(control::config().machine.grinder.trust == 0);
+
+    // War gar nichts eingetragen, zaehlt der Bezug jetzt zum ersten Mal.
+    s_log.shots[0].grind = 0;
+    setBean(0);
+    CHECK(control::correctGrind(8, 9) == Result::Ok);
+    const Grinder learned = control::config().machine.grinder;
+    CHECK(learned.trust > 0 && learned.slope > 0.05f && learned.slope < 0.11f && control::config().machine.beans[0].grind == 9);
+
+    // Hin und zurueck berichtigt: derselbe Stand, nichts doppelt gezaehlt.
+    CHECK(control::correctGrind(8, 10) == Result::Ok);
+    CHECK(control::config().machine.grinder.slope != learned.slope);
+    CHECK(control::correctGrind(8, 9) == Result::Ok);
+    CHECK(control::config().machine.grinder.slope == learned.slope && control::config().machine.grinder.trust == learned.trust);
+
+    // Nummerierung neu begonnen: die Grenze der alten Muehle faellt weg.
+    uint32_t revision = 0;
+    AppConfig next = control::config(&revision);
+    next.machine.grinder.since = 100;
+    CHECK(control::applyConfig(next, revision) == Result::Ok);
+    s_log.shots[0].grind = 0;
+    CHECK(control::correctGrind(8, 9) == Result::Ok && control::config().machine.grinder.since == 0);
+
+    // Die Bohne ist inzwischen weitergestellt oder der Bezug ist aelter: ihr Wert bleibt.
+    setBean(8);
+    CHECK(control::correctGrind(8, 10) == Result::Ok && control::config().machine.beans[0].grind == 8);
+    setBean(12);
+    CHECK(control::correctGrind(7, 13) == Result::Ok && control::config().machine.beans[0].grind == 12);
+}
+
 } // namespace
 
 int main() {
@@ -122,6 +197,7 @@ int main() {
     for (int i = 0; i < 10; ++i) fake::cycle();   // Schalterstellungen gelten erst nach fuenf Schritten
     CHECK(control::status().warmth.groupC > 82.9f && control::status().warmth.groupC < 83.2f);   // gemerkter Stand
     testHardwareChange();
+    testCorrectGrind();
     std::printf("Regeltask: %d Pruefungen, %d Fehler\n", s_checks, s_failed);
     return s_failed ? 1 : 0;
 }

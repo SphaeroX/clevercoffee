@@ -28,6 +28,9 @@ Result applyConfig(const AppConfig& config, uint32_t revision);
 
 Result command(Command cmd);
 Result forgetScale();
+/// Traegt nach, auf welchem Mahlgrad die Muehle bei einem Bezug stand (0 = unbekannt), und wertet ihn neu aus.
+/// Rejected: Den Bezug gibt es nicht mehr.
+Result correctGrind(uint32_t seq, float grind);
 
 /// Uebernimmt Einstellungen und haelt im selben Schritt die Maschine an (wie suspend(false)), fuer eine geaenderte
 /// Verdrahtung. Danach entweder neu starten oder mit resume() den alten Stand wiederherstellen.

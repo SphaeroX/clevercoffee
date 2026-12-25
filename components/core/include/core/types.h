@@ -30,6 +30,7 @@ enum class Species : uint8_t { Arabica = 0, Robusta = 1, Blend = 2 };
 enum class Roast : uint8_t { Light = 0, Medium = 1, Dark = 2 };
 
 constexpr int kMaxBeans = 8;
+constexpr float kMaxGrind = 500;
 
 struct Bean {
     char name[32] = "Meine Bohne";
@@ -40,6 +41,9 @@ struct Bean {
     float pauseS = 0;
     float targetS = 0;      // 0 = kein Stopp nach Zeit
     float targetG = 0;      // 0 = kein Stopp nach Gewicht (braucht die Waage)
+    float doseG = 18;       // Kaffeepulver im Sieb
+    float goalS = 0;        // Zielzeit der Extraktion fuer die Mahlgrad-Empfehlung, 0 = aus Roestung und Verhaeltnis
+    float grind = 0;        // eingestellter Mahlgrad auf der Skala der Muehle, 0 = nicht eingetragen
 };
 
 // Die Standardwerte von Regler, Strecke und coastS gelten fuer genau diese Silvia E mit TSIC 306 oben am Boiler.
@@ -65,9 +69,19 @@ struct ScaleConfig {
     bool enabled = true;
     bool autoTare = true;     // beim Start des Bezugs tarieren
     bool timer = true;        // Timer der Waage mitlaufen lassen
-    float dripG = 2.0f;       // gelernter Nachlauf nach dem Pumpenstopp
+    float lagS = 1.2f;        // Nachlaufzeit: so lange fliesst es nach dem Stopp rechnerisch noch weiter
+    bool learnLag = true;     // Nachlaufzeit nach jedem Bezug nachlernen
     char address[18] = "";    // gemerkte Waage, leer = erste passende
     char name[24] = "";
+};
+
+/// Skala der Muehle und was ueber sie gelernt wurde, siehe grind.h.
+struct Grinder {
+    float step = 1;            // kleinste Verstellung auf der Skala
+    bool finerIsLower = true;  // kleinere Zahl = feiner
+    float slope = 0;           // gemessen: Aenderung von ln(Zeit) je Einheit feiner
+    float trust = 0;           // Gewicht dieser Messungen (1/Varianz), 0 = noch nichts gelernt
+    uint32_t since = 0;        // Bezuege bis zu dieser Nummer stammen von einer anderen Muehle
 };
 
 enum class LampMode : uint8_t { Off = 0, Once = 1, Continuous = 2 };
@@ -104,6 +118,7 @@ struct Settings {
     float standbyMin = 35;
 
     ScaleConfig scale;
+    Grinder grinder;
 
     uint8_t backflushCycles = 5;
     float backflushFillS = 5;
@@ -115,6 +130,8 @@ bool sanitize(Settings& s);
 
 /// Empfohlene Bruehtemperatur aus Sorte und Roestung.
 float recommendedTemp(Species species, Roast roast);
+/// Zielzeit der Extraktion in Sekunden ab Pumpenstart, ohne Praeinfusion und Pause: eigener Wert oder berechnet.
+float goalTime(const Bean& bean);
 /// Tatsaechlicher Sollwert der Bohne (eigener Wert oder Empfehlung).
 float beanTemp(const Bean& bean);
 
@@ -158,10 +175,15 @@ struct Shot {
     uint32_t seq = 0;
     int64_t unixTime = 0;     // 0 = Uhrzeit unbekannt (setzt die Plattform)
     float seconds = 0;
+    float extractS = 0;       // davon Extraktion, ohne Praeinfusion und Pause
     float startC = 0;
     float minC = 0;
     float setC = 0;
     float grams = 0;          // 0 = ohne Waage
+    float doseG = 0;          // ab hier: Vorgaben der Bohne bei diesem Bezug
+    float targetG = 0;
+    float goalS = 0;
+    float grind = 0;
     char bean[32] = "";
 };
 

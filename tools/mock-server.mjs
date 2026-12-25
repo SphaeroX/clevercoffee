@@ -37,28 +37,31 @@ function defaultSettings() {
       brew: { ...sw }, steam: { ...sw }, power: { ...sw, enabled: false },
     },
     beans: [
-      { name: 'Hausmischung', species: 2, roast: 1, temp: 0, preinfuse: 0, pause: 0, target: 28, targetWeight: 36 },
-      { name: 'Äthiopien Yirgacheffe', species: 0, roast: 0, temp: 0, preinfuse: 3, pause: 5, target: 30, targetWeight: 40 },
-      { name: '<b>Napoli</b> & Söhne', species: 1, roast: 2, temp: 89, preinfuse: 0, pause: 0, target: 25, targetWeight: 0 },
+      { name: 'Hausmischung', species: 2, roast: 1, temp: 0, preinfuse: 0, pause: 0, target: 28, targetWeight: 36, dose: 18, goal: 0, grind: 12 },
+      { name: 'Äthiopien Yirgacheffe', species: 0, roast: 0, temp: 0, preinfuse: 3, pause: 5, target: 30, targetWeight: 40, dose: 18, goal: 0, grind: 9.5 },
+      { name: '<b>Napoli</b> & Söhne', species: 1, roast: 2, temp: 89, preinfuse: 0, pause: 0, target: 25, targetWeight: 0, dose: 18, goal: 25, grind: 0 },
     ],
     activeBean: 0,
     pid: { kp: 6, ti: 280, td: 20 },
     plant: { valid: false, gain: 0.0045, delay: 8, loss: 0.0005, ambient: 22 },
     sensorOffset: 0, steamTemp: 120, brewBoost: 45, warmupBoost: 0, groupTau: 6, coast: 30, readyBand: 0.5,
     lamp: 2, powerOn: 0, standbyEnabled: true, standbyMin: 35,
-    scale: { enabled: true, autoTare: true, timer: true, drip: 2, name: 'BOOKOO_SC 123456', address: 'c4:be:84:00:11:22' },
+    scale: { enabled: true, autoTare: true, timer: true, lag: 1.2, learnLag: true, name: 'BOOKOO_SC 123456', address: 'c4:be:84:00:11:22' },
+    grinder: { step: 0.5, finerIsLower: true, slope: 0, trust: 0, since: 0 },
     backflush: { cycles: 5, fill: 5, flush: 10 }, hostname: 'silvia',
   };
 }
 
 let settings = defaultSettings();
 let auth = { enabled: false, username: 'silvia', password: '' };
+let lastSeq = 7;   // zählt weiter, auch wenn die Liste gelöscht wird
 let shots = Array.from({ length: 7 }, (_, i) => {
   const start = 92.6 + (i * 7 % 5) / 5;
   return {
     seq: 7 - i, time: i === 6 ? 0 : Math.floor(Date.now() / 1000) - i * 26000 - 900,
     seconds: round(26 + (i * 3.7) % 6), startC: round(start), minC: round(start - 2 - (i * 1.3) % 2.4), setC: 93,
     grams: i === 4 ? 0 : round(35 + (i * 1.9) % 3), bean: settings.beans[i % 3].name,
+    extract: round(21 + (i * 3.7) % 6), goal: i === 6 ? 0 : 28, target: settings.beans[i % 3].targetWeight, dose: 18, grind: settings.beans[i % 3].grind,
   };
 });
 
@@ -83,6 +86,19 @@ function revision() {
 
 const bean = () => settings.beans[settings.activeBean];
 const effective = (b) => b.temp || RECOMMENDED[b.species][b.roast];
+const goalOf = (b) => b.goal || Math.round(clamp([30, 28, 26][b.roast] * (b.targetWeight ? b.targetWeight / b.dose : 2) / 2, 20, 40));
+/** Stark vereinfacht: nur der letzte Bezug zählt. Die echte Empfehlung rechnet components/core/grind.cpp. */
+function advise(b) {
+  const s = shots.find((x) => x.seq > settings.grinder.since && x.bean === b.name && x.grams && x.extract && (x.grind > 0) === (b.grind > 0));
+  if (!s) return { hint: 'none', seconds: 0, grind: 0, shots: 0 };
+  const moved = b.grind - s.grind;
+  const seconds = s.extract * Math.exp(-0.06 * moved / settings.grinder.step);
+  if (moved) return { hint: 'check', seconds: round(seconds), grind: 0, shots: 0 };
+  const missing = Math.log(goalOf(b) / seconds);
+  if (Math.abs(missing) < 0.1) return { hint: 'fits', seconds: round(seconds), grind: b.grind, shots: 1 };
+  const steps = Math.round(missing / 0.06);
+  return { hint: missing > 0 ? 'finer' : 'coarser', seconds: round(seconds), grind: b.grind ? round(b.grind - steps * settings.grinder.step, 2) : 0, shots: 1 };
+}
 const setpoint = () => sim.state === 'steam' ? settings.steamTemp : sim.on ? effective(bean()) + (sim.state === 'heating' || sim.state === 'soaking' ? settings.warmupBoost : 0) : 0;
 const busy = () => ['brewing', 'flushing', 'backflush', 'autotune'].includes(sim.state);
 
@@ -113,16 +129,17 @@ function startShot() {
 function endShot() {
   sim.phase = 'idle';
   sim.held = settings.hw.brew.toggle && sim.brewSwitch;
-  sim.drip = settings.scale.drip;
+  sim.drip = 1.2 * sim.flow;
   resume();
   if (sim.shot < 5) return;
   shots.unshift({
-    seq: (shots[0]?.seq ?? 0) + 1, time: Math.floor(Date.now() / 1000), seconds: round(sim.shot),
+    seq: ++lastSeq, time: Math.floor(Date.now() / 1000), seconds: round(sim.shot),
     startC: round(sim.startC), minC: round(sim.minC), setC: effective(bean()),
     grams: sim.scale === 'connected' ? round(sim.shotWeight + sim.drip) : 0, bean: bean().name,
+    extract: round(Math.max(0, sim.shot - (bean().preinfuse ? bean().preinfuse + bean().pause : 0))), goal: goalOf(bean()), target: bean().targetWeight, dose: bean().dose, grind: bean().grind,
   });
   shots = shots.slice(0, 30);
-  if (sim.scale === 'connected') settings.scale.drip = round(clamp(settings.scale.drip + 0.1, 0, 10)); // nachgelernter Nachlauf
+  if (sim.scale === 'connected' && settings.scale.learnLag) settings.scale.lag = round(settings.scale.lag + 0.35 * (1.2 - settings.scale.lag), 2);
 }
 
 function setBrewSwitch(on) {
@@ -270,7 +287,7 @@ function step() {
     sim.grams += sim.flow * DT;
     sim.shotWeight = sim.grams - sim.cup;
     const byWeight = b.targetWeight > 0 && sim.scale === 'connected';
-    if ((byWeight ? sim.shotWeight + settings.scale.drip >= b.targetWeight : b.target > 0 && sim.phase === 'extraction' && sim.phaseS >= b.target) || sim.shot >= 120) endShot();
+    if ((byWeight ? sim.shotWeight + sim.flow * settings.scale.lag >= b.targetWeight : b.target > 0 && sim.phase === 'extraction' && sim.phaseS >= b.target) || sim.shot >= 120) endShot();
   } else if (sim.drip > 0) {
     const g = Math.min(sim.drip, 0.8 * DT);
     sim.drip -= g;
@@ -382,20 +399,21 @@ function stateJson() {
     shotWeight: sim.scale === 'connected' ? round(sim.shotWeight) : 0, flow: sim.scale === 'connected' ? round(sim.flow) : 0,
     standby: sim.on && settings.standbyEnabled && !busy() ? Math.max(0, Math.round(settings.standbyMin * 60 - sim.idleS)) : -1,
     tuneCycle: sim.tuneCycle, tuneCycles: sim.state === 'autotune' ? 3 : 0, tuneError: sim.tuneError,
-    backflushCycle: sim.backflushCycle, bean: bean().name, shotSeq: shots[0]?.seq ?? 0,
+    backflushCycle: sim.backflushCycle, bean: bean().name, shotSeq: lastSeq,
     rev: revision(), storageOk: sim.storageOk,
   };
 }
 
 const settingsJson = () => ({
   ...settings,
-  beans: settings.beans.map((b) => ({ ...b, effectiveTemp: effective(b) })),
+  beans: settings.beans.map((b) => ({ ...b, effectiveTemp: effective(b), effectiveGoal: goalOf(b) })),
+  grinder: { ...settings.grinder, effect: 0.06 },
   limits: { brewTemp: [80, 105], steamTemp: [110, 135] },
 });
 
 const RANGES = {
   'pid.kp': [0.5, 60], 'pid.ti': [5, 1000], 'pid.td': [0, 60], sensorOffset: [0, 20], steamTemp: [110, 135], brewBoost: [0, 100],
-  warmupBoost: [0, 8], groupTau: [1, 30], coast: [2, 40], readyBand: [0.2, 2], lamp: [0, 2], powerOn: [0, 2], standbyMin: [1, 240], 'scale.drip': [0, 10],
+  warmupBoost: [0, 8], groupTau: [1, 30], coast: [2, 40], readyBand: [0.2, 2], lamp: [0, 2], powerOn: [0, 2], standbyMin: [1, 240], 'scale.lag': [0, 4], 'grinder.step': [0.01, 10],
   'backflush.cycles': [1, 20], 'backflush.fill': [2, 15], 'backflush.flush': [3, 30], 'hw.sensor': [0, 1],
 };
 
@@ -404,6 +422,7 @@ function merge(target, patch, path = '') {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Ungültige Anfrage.');
   for (const [key, value] of Object.entries(patch)) {
     const full = path + key;
+    if (['scale.drip', 'grinder.effect'].includes(full)) continue;
     if (!(key in target)) throw new Error(`Unbekannte Einstellung „${full}“.`);
     if (['scale.name', 'scale.address', 'limits'].includes(full)) continue;
     if (full === 'beans') { target.beans = value.map(checkBean); continue; }
@@ -428,6 +447,7 @@ function checkBean(b) {
   return {
     name, species: num('species', 0, 2), roast: num('roast', 0, 2), temp: num('temp', 80, 105), preinfuse: num('preinfuse', 0.5, 30),
     pause: num('pause', 0.5, 30), target: num('target', 1, 120), targetWeight: num('targetWeight', 5, 200),
+    dose: b.dose ? num('dose', 5, 30) : 18, goal: num('goal', 10, 90), grind: num('grind', 0.01, 500),
   };
 }
 
@@ -496,7 +516,7 @@ async function handle(req, res) {
       case '/api/state': return send(stateJson());
       case '/api/settings': return send(settingsJson());
       case '/api/history': return send({ dt: 2, ...history });
-      case '/api/shots': return send({ shots });
+      case '/api/shots': return send({ shots, advice: settings.beans.map(advise) });
       case '/api/info': return send({
         version: '1.0.0', idf: 'v6.1', uptimeS: Math.floor((Date.now() - sim.bootAt) / 1000), heapFree: 142336, ip: '192.168.1.57', ssid: 'Heimnetz',
         rssi: -61, hostname: settings.hostname, reset: 'Eingeschaltet', ap: sim.state === 'unconfigured', authEnabled: auth.enabled,
@@ -524,6 +544,14 @@ async function handle(req, res) {
   }
   const body = JSON.parse((await readBody(req)).toString() || '{}');
   switch (path) {
+    case '/api/shots': {
+      const s = shots.find((x) => x.seq === body.seq);
+      if (!s) return send({ error: 'Diesen Bezug gibt es nicht mehr' }, 409);
+      const b = settings.beans.find((x) => x.name === s.bean);
+      if (body.grind && b && b.grind === s.grind && shots.find((x) => x.bean === s.bean) === s) b.grind = body.grind;
+      s.grind = body.grind;
+      return send({ shots, advice: settings.beans.map(advise) });
+    }
     case '/api/cmd': {
       const err = command(body.cmd);
       return err ? send({ error: err.error }, err.status) : send({ ok: true });

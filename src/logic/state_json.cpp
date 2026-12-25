@@ -2,6 +2,8 @@
 
 #include "json_writer.h"
 
+#include "core/grind.h"
+
 namespace silvia {
 
 const char* stateName(State state) {
@@ -81,6 +83,21 @@ std::string stateJson(const LiveState& live) {
         .boolean("storageOk", live.storageOk)
         .endObject();
     return w.take();
+}
+
+void writeAdvice(JsonWriter& w, const Settings& settings, const Shot* shots, size_t count) {
+    static constexpr const char* kHints[] = {"none", "check", "fits", "finer", "coarser"};
+    w.beginArray("advice");
+    for (int i = 0; i < settings.beanCount; ++i) {
+        const GrindAdvice a = adviseGrind(settings.beans[i], settings.grinder, shots, count);
+        w.beginObject()
+            .string("hint", kHints[static_cast<size_t>(a.hint)])
+            .fixed("seconds", a.seconds, 1)
+            .number("grind", a.grind)
+            .integer("shots", a.shots)
+            .endObject();
+    }
+    w.endArray();
 }
 
 } // namespace silvia

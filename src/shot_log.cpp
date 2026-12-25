@@ -43,6 +43,19 @@ void clear() {
     store::shotsChanged();
 }
 
+bool setGrind(uint32_t seq, float grind) {
+    bool found = false;
+    taskENTER_CRITICAL(&s_lock);
+    for (uint32_t i = 0; i < s_log.count && !found; ++i) {
+        if (s_log.shots[i].seq != seq) continue;
+        s_log.shots[i].grind = grind;
+        found = true;
+    }
+    taskEXIT_CRITICAL(&s_lock);
+    if (found) store::shotsChanged();
+    return found;
+}
+
 uint32_t lastSeq() {
     taskENTER_CRITICAL(&s_lock);
     const uint32_t seq = s_log.lastSeq;

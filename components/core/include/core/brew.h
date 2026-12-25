@@ -12,6 +12,11 @@ class BrewSequencer {
     void start(const Bean& bean, uint32_t nowMs);
     BrewPhase phase(uint32_t nowMs) const;
     uint32_t elapsedMs(uint32_t nowMs) const { return nowMs - startMs_; }
+    /// Dauer der Extraktion, ohne Praeinfusion und Pause.
+    uint32_t extractionMs(uint32_t nowMs) const {
+        const uint32_t t = elapsedMs(nowMs);
+        return t > extractionFromMs_ ? t - extractionFromMs_ : 0;
+    }
     /// Zeitziel erreicht? targetS zaehlt nur die Extraktion, ohne Praeinfusion und Pause.
     bool timeReached(uint32_t nowMs) const;
 

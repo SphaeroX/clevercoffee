@@ -15,7 +15,12 @@ class ShotWeight {
     /// Verbindung verloren, aber ein Fluss zum Hochrechnen ist bekannt.
     bool extrapolating() const { return haveBase_ && gapS_ >= kLostS && flow_ >= kMinFlow; }
     bool findingBase() const { return !haveBase_ && timeS_ <= kBaseWindowS; }
-    bool settled() const { return haveBase_ && gapS_ <= 0 && flow_ < kMinFlow; }
+    /// Es tropft nichts mehr: seit kStillS kein messbarer Fluss.
+    bool settled() const { return stillS_ >= kStillS; }
+    /// Gewicht, das nach einem Stopp in diesem Moment in der Tasse landet.
+    float gramsAfterStop(float lagS) const;
+    /// Fluss, mit dem gramsAfterStop rechnet.
+    float stopFlow() const;
     /// true, wenn seit begin() eine Tasse bewegt oder die Waage gestoert wurde.
     bool disturbed() const { return disturbed_; }
 
@@ -26,6 +31,7 @@ class ShotWeight {
     static constexpr float kLostS = 2;
     static constexpr float kBaseWindowS = 3; // laenger wird nie auf Ruhe gewartet; vorher tropft kein Kaffee
     static constexpr float kMinFlow = 0.2f;
+    static constexpr float kStillS = 1;
 
     void findBase(float weightG, float dtS);
 
@@ -42,6 +48,7 @@ class ShotWeight {
     float grams_ = 0;
     float smooth_ = 0;
     float flow_ = 0;
+    float stillS_ = 0;
 };
 
 } // namespace silvia

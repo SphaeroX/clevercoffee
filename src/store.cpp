@@ -30,11 +30,12 @@ namespace {
 constexpr char kTag[] = "store";
 constexpr char kNamespace[] = "silvia";
 constexpr const char* kConfigSlots[] = {"cfg_a", "cfg_b"};
-constexpr char kShots[] = "shots";
+constexpr char kShots[] = "shots2";
+constexpr char kShotsV1[] = "shots";     // bleibt liegen, damit eine aeltere Firmware ihre Liste noch findet
 constexpr char kNotes[] = "notes";
 constexpr char kWarmth[] = "warmth";
 constexpr uint16_t kConfigVersion = 1;
-constexpr uint16_t kShotsVersion = 1;
+constexpr uint16_t kShotsVersion = 2;
 constexpr uint32_t kMagic = 0x53494C56;
 
 constexpr TickType_t kQuiet = pdMS_TO_TICKS(2000);
@@ -112,6 +113,11 @@ bool loadConfig(AppConfig& config) {
     return found;
 }
 
+/// true, wenn die alte Bezugsliste noch da war und jetzt weg ist.
+bool dropOldShots() {
+    return s_nvs && nvs_erase_key(s_nvs, kShotsV1) == ESP_OK && nvs_commit(s_nvs) == ESP_OK;
+}
+
 bool saveConfig(const AppConfig& config) {
     std::string text = storedJson(config);
     if (text == s_lastConfig) return true;
@@ -131,8 +137,13 @@ struct StoredShot {
     uint32_t unixTime;
     uint16_t seconds, startC, minC, setC, grams;
     char bean[34];
+    // Ab hier seit Version 2.
+    uint16_t extractS, doseG, targetG, goalS;
+    uint16_t centiGrind;
+    uint16_t reserved;
 };
-static_assert(sizeof(StoredShot) == 52);
+static_assert(sizeof(StoredShot) == 64);
+constexpr size_t kShotSizeV1 = 52;
 
 uint16_t deci(float value) {
     return static_cast<uint16_t>(std::lround(std::clamp(value, 0.0f, 6000.0f) * 10));
@@ -145,21 +156,30 @@ bool saveShots() {
     std::string raw(reinterpret_cast<const char*>(&log->lastSeq), sizeof log->lastSeq);
     for (uint32_t i = 0; i < log->count; ++i) {
         const Shot& s = log->shots[i];
-        StoredShot out{s.seq, static_cast<uint32_t>(s.unixTime), deci(s.seconds), deci(s.startC), deci(s.minC), deci(s.setC), deci(s.grams), ""};
+        StoredShot out{s.seq, static_cast<uint32_t>(s.unixTime), deci(s.seconds), deci(s.startC), deci(s.minC), deci(s.setC), deci(s.grams), "",
+                       deci(s.extractS), deci(s.doseG), deci(s.targetG), deci(s.goalS), static_cast<uint16_t>(std::lround(std::clamp(s.grind, 0.0f, kMaxGrind) * 100)), 0};
         std::memcpy(out.bean, s.bean, sizeof s.bean);
         raw.append(reinterpret_cast<const char*>(&out), sizeof out);
     }
-    return writeRecord(kShots, kShotsVersion, 0, raw.data(), raw.size());
+    if (!writeRecord(kShots, kShotsVersion, 0, raw.data(), raw.size())) return false;
+    // Liste geloescht: auch die alte Fassung entfernen.
+    if (log->count == 0) dropOldShots();
+    return true;
 }
 
 void loadShots() {
-    const std::string raw = readRecord(kShots, kShotsVersion);
+    std::string raw = readRecord(kShots, kShotsVersion);
+    size_t size = sizeof(StoredShot);
+    if (raw.empty()) {
+        raw = readRecord(kShotsV1, 1);
+        size = kShotSizeV1;
+    }
     const auto log = std::make_unique<shot_log::Log>();
     if (raw.size() < sizeof log->lastSeq) return;
     std::memcpy(&log->lastSeq, raw.data(), sizeof log->lastSeq);
-    for (size_t at = sizeof log->lastSeq; at + sizeof(StoredShot) <= raw.size() && log->count < shot_log::kMaxShots; at += sizeof(StoredShot)) {
-        StoredShot in;
-        std::memcpy(&in, raw.data() + at, sizeof in);
+    for (size_t at = sizeof log->lastSeq; at + size <= raw.size() && log->count < shot_log::kMaxShots; at += size) {
+        StoredShot in{};
+        std::memcpy(&in, raw.data() + at, size);
         Shot& s = log->shots[log->count++];
         s.seq = in.seq;
         s.unixTime = in.unixTime;
@@ -168,6 +188,11 @@ void loadShots() {
         s.minC = in.minC / 10.0f;
         s.setC = in.setC / 10.0f;
         s.grams = in.grams / 10.0f;
+        s.extractS = size == kShotSizeV1 ? s.seconds : in.extractS / 10.0f;   // Version 1 trennte die Praeinfusion nicht
+        s.doseG = in.doseG / 10.0f;
+        s.targetG = in.targetG / 10.0f;
+        s.goalS = in.goalS / 10.0f;
+        s.grind = in.centiGrind / 100.0f;
         std::memcpy(s.bean, in.bean, sizeof s.bean - 1);
     }
     shot_log::restore(*log);
@@ -245,9 +270,15 @@ void importOldFirmware(Boot& boot) {
 
 bool writePending(uint32_t bits) {
     xSemaphoreTake(s_writing, portMAX_DELAY);
-    bool ok = true;
-    if (bits & kConfigBit) ok &= saveConfig(control::config());
-    if (bits & kShotsBit) ok &= saveShots();
+    const auto save = [bits] {
+        bool ok = true;
+        if (bits & kConfigBit) ok &= saveConfig(control::config());
+        if (bits & kShotsBit) ok &= saveShots();
+        return ok;
+    };
+    bool ok = save();
+    // Mit vielen Bohnen wird das NVS eng. Die alte Liste ist entbehrlich und macht Platz.
+    if (!ok && dropOldShots()) ok = save();
     s_healthy = ok;
     xSemaphoreGive(s_writing);
     return ok;

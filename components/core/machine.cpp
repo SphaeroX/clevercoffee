@@ -21,8 +21,11 @@ constexpr float kMinShotS = 5;
 constexpr float kFlushMaxS = 20;       // laenger ohne Gewicht: eher ein verstopfter Bezug
 constexpr float kFlushMaxG = 1;
 constexpr float kSettleMinS = 3;
-constexpr float kSettleMaxS = 8;
-constexpr float kMinDripShotG = 10;
+constexpr float kSettleMaxS = 15;       // die letzten Tropfen brauchen lange
+constexpr float kLearnLagMinG = 10;
+constexpr float kLearnLagMinFlow = 0.5f;
+constexpr float kLearnLagEndFlow = 0.3f; // laeuft am Ende der Wartezeit noch mehr, ist das kein Nachtropfen
+constexpr float kChokedG = 0.1f;        // gewogen, aber leer; 0 hiesse ohne Waage
 constexpr float kTuneMaxErrorK = 3;
 constexpr float kTuneMaxGroupGapK = 10;
 constexpr float kCooldownAboveK = 8;
@@ -195,6 +198,10 @@ struct Machine::Impl {
         shot.startC = shot.minC = thermal.brewC();
         shot.setC = thermal.brewSetC();
         std::memcpy(shot.bean, bean.name, sizeof(shot.bean));
+        shot.doseG = bean.doseG;
+        shot.targetG = bean.targetG;
+        shot.goalS = goalTime(bean);
+        shot.grind = bean.grind;
         st.shotG = 0;
         st.flowGs = 0;
         if (s.scale.enabled) {
@@ -205,10 +212,11 @@ struct Machine::Impl {
 
     void endShot(uint32_t now) {
         shot.seconds = static_cast<float>(brew.elapsedMs(now)) / 1000;
+        shot.extractS = static_cast<float>(brew.extractionMs(now)) / 1000;
         st.shotS = shot.seconds;
         weighed = s.scale.enabled && weight.live();
         gramsAtStop = weight.grams();
-        flowAtStop = weight.flow();
+        flowAtStop = weight.stopFlow();
         weight.pumpStopped();
         settling = true;
         heldAfterShot = hw.brew.toggle;
@@ -228,7 +236,7 @@ struct Machine::Impl {
             return true;
         }
         if (s.scale.enabled && bean.targetG > 0) {
-            const bool heavyEnough = weight.grams() + s.scale.dripG >= bean.targetG;
+            const bool heavyEnough = weight.gramsAfterStop(s.scale.lagS) >= bean.targetG;
             if (weight.live()) {
                 return heavyEnough;
             }
@@ -270,8 +278,8 @@ struct Machine::Impl {
         settling = false;
         st.flowGs = 0;
         if (weighed) {
-            shot.grams = std::max(weight.grams(), 0.0f);
-            learnDrip();
+            shot.grams = std::max(weight.grams(), kChokedG);
+            learnLag();
         }
         // Die Waage hat bis zum Ende nichts gesehen: Leerbezug, gehoert nicht in die Liste.
         const bool flushed = weighed && gramsAtStop < kFlushMaxG && shot.seconds < kFlushMaxS;
@@ -282,19 +290,21 @@ struct Machine::Impl {
         }
     }
 
-    void learnDrip() {
-        if (weight.disturbed() || !weight.settled() || gramsAtStop < kMinDripShotG || flowAtStop < 0.3f) {
+    void learnLag() {
+        const bool complete = weight.settled() || (settleS >= kSettleMaxS && weight.live() && weight.flow() < kLearnLagEndFlow);
+        if (!s.scale.learnLag || !complete || weight.disturbed() || gramsAtStop < kLearnLagMinG || flowAtStop < kLearnLagMinFlow) {
             return;
         }
-        const float drip = std::clamp(weight.grams() - gramsAtStop, 0.0f, 10.0f);
-        const float step = std::clamp(0.3f * (drip - s.scale.dripG), -0.5f, 0.5f);
-        if (changedEnough(step, 0, 0.05f)) {
-            s.scale.dripG = std::clamp(s.scale.dripG + step, 0.0f, 10.0f);
+        const float lag = std::clamp((weight.grams() - gramsAtStop) / flowAtStop, 0.0f, 4.0f);
+        const float step = std::clamp(0.35f * (lag - s.scale.lagS), -0.3f, 0.3f);
+        if (changedEnough(step, 0, 0.02f)) {
+            s.scale.lagS = std::clamp(s.scale.lagS + step, 0.0f, 4.0f);
             settingsDirty = true;
         }
     }
 
     void startFlush(uint32_t now, bool byHold) {
+        finalizeShot(); // das Spuelwasser gehoert nicht mehr zum Bezug
         activityMs = now;
         flushByHold = byHold;
         brew.start(Bean{}, now);
@@ -302,6 +312,7 @@ struct Machine::Impl {
     }
 
     void startBackflushProgram(uint32_t now) {
+        finalizeShot();
         activityMs = now;
         backflush.start(now);
     }
@@ -767,6 +778,11 @@ struct Machine::Impl {
     void update(const Settings& settings) {
         const Settings before = s;
         s = clean(settings);
+        // Das Gelernte galt fuer die andere Richtung, ausser es kommt passend mit (Sicherung wiederherstellen).
+        if (s.grinder.finerIsLower != before.grinder.finerIsLower && s.grinder.slope == before.grinder.slope &&
+            s.grinder.trust == before.grinder.trust) {
+            s.grinder.slope = s.grinder.trust = 0;
+        }
         if (s.lastOn != before.lastOn) {
             s.lastOn = before.lastOn;
             settingsDirty |= s.powerOn == PowerOn::Restore;

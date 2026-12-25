@@ -9,11 +9,21 @@ namespace {
 constexpr float kBaseStableS = 0.6f;
 constexpr float kMaxFlow = 10;       // g/s
 constexpr float kAbsorbS = 1;
+constexpr float kStillFlow = 0.06f;
+constexpr float kMaxStopFlow = 5;    // ein Ruckeln an der Tasse darf den Bezug nicht frueh beenden
 } // namespace
 
 void ShotWeight::begin(bool tareRequested) {
     *this = ShotWeight{};
     tare_ = tareRequested;
+}
+
+float ShotWeight::gramsAfterStop(float lagS) const {
+    return grams_ + stopFlow() * lagS;
+}
+
+float ShotWeight::stopFlow() const {
+    return std::min(flow_, kMaxStopFlow);
 }
 
 void ShotWeight::findBase(float weightG, float dtS) {
@@ -40,6 +50,7 @@ void ShotWeight::update(bool valid, float weightG, float dtS) {
     timeS_ += dtS;
     if (!valid || !std::isfinite(weightG)) {
         gapS_ += dtS;
+        stillS_ = 0;
         if (haveBase_ && pumping_) {
             grams_ += flow_ * dtS;
             smooth_ = grams_;
@@ -73,6 +84,7 @@ void ShotWeight::update(bool valid, float weightG, float dtS) {
     constexpr float kOmega = 1.2f;
     smooth_ += flow_ * dtS + std::min(2 * kOmega * dtS, 0.8f) * error;
     flow_ = std::clamp(flow_ + std::min(kOmega * kOmega * dtS, 0.4f) * error, 0.0f, kMaxFlow);
+    stillS_ = flow_ < kStillFlow ? stillS_ + dtS : 0;
 }
 
 } // namespace silvia

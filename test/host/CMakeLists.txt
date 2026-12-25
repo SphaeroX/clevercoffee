@@ -18,7 +18,7 @@ target_compile_options(core PUBLIC -Wall -Wextra -Werror)
 target_compile_options(core PRIVATE -Wshadow -Wconversion -fno-exceptions -fno-rtti)
 
 enable_testing()
-foreach(name units modulator sequence scale thermal faults autotune compare)
+foreach(name units modulator sequence scale grind thermal faults autotune compare)
     add_executable(test_${name} test_${name}.cpp)
     target_link_libraries(test_${name} PRIVATE core)
     if(MINGW)
