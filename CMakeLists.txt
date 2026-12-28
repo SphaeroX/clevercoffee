@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.22)
+
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/VERSION.txt" SILVIA_VERSION LIMIT_COUNT 1)
+execute_process(
+    COMMAND git rev-parse --short=7 HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+    OUTPUT_VARIABLE SILVIA_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET)
+if(SILVIA_COMMIT)
+    set(PROJECT_VER "${SILVIA_VERSION}+${SILVIA_COMMIT}")
+else()
+    set(PROJECT_VER "${SILVIA_VERSION}")
+endif()
+
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(silvia)

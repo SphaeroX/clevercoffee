@@ -1,64 +1,192 @@
-# CleverCoffee
-(formerly Rancilio PID)
+# Silvia-E-Firmware
 
-<div align="center">
-<img src="https://img.shields.io/github/actions/workflow/status/rancilio-pid/clevercoffee/main.yml?branch=master">
-<img src="https://img.shields.io/github/last-commit/rancilio-pid/clevercoffee/master"><br>
-<a href="https://ko-fi.com/clevercoffee" target="_blank" style="color: black; text-decoration: none;">Buy Me a Coffee at ko-fi.com</a>
-</div>
+Steuerung für eine Rancilio Silvia E im Vollausbau mit ESP32 auf der CleverCoffee-Platine.
+Sie ist aus [CleverCoffee](https://github.com/rancilio-pid/clevercoffee) entstanden, aber neu geschrieben und nur für diese eine Maschine gedacht. Andere Maschinen und Platinen werden nicht unterstützt.
 
-# About
+## Für genau diesen Aufbau
 
-This project implements a PID controller for stable and accurate temperature control, originally for Rancilio Silvia espresso machines but also includes support for Gaggia and Quickmill machines. Others can easily be added or are already compatible.
+Die Firmware ist auf ein bestimmtes Setup zugeschnitten, umgebaut nach der Anleitung [Rancilio Silvia E, Vollausbau](https://clevercoffee.de/rancilio-silvia-e-konstantin/):
 
-Additional features include:
+| Teil | Ausführung |
+|---|---|
+| Maschine | Rancilio Silvia E |
+| Steuerung | ESP32 auf der CleverCoffee-Platine |
+| Display | OLED mit SH1106 oder SSD1306 über I²C (SDA 21, SCL 22) |
+| Waage | Bookoo über Bluetooth |
+| Temperatursensor | TSIC 306, oben am Boiler (ein DS18B20 geht auch, muss aber unter *Einstellungen → Hardware* gewählt sein) |
+| Brühschalter | an der Platine, Pumpe und Magnetventil über Relais |
+| Dampfschalter | an der Platine |
+| Heißwasserschalter | original verdrahtet, für die Firmware nicht sichtbar |
+| Lampen | original, die Heizlampe liegt parallel zur Heizung |
 
-* shot timer
-* pre-infusion (wip: reduced initial pressure using a dimmer for the pump)
-* brew by weight (using weight cells, no support for external scales yet)
-* brew by time
-* pressure monitoring
+Fehlt das Display oder die Waage oder ist etwas davon defekt, läuft die Maschine trotzdem. Die Bedienung geht dann über Schalter, Heizlampe und Webinterface.
+Wer einen anderen Aufbau hat, sollte diese Firmware nicht aufspielen: Eine abweichende Verdrahtung kann dazu führen, dass die Heizung dauerhaft läuft.
 
-The hardware has a small footprint and can easily fit into most smaller espresso machines. The original wiring of the machine (mostly) remains and is only extended. The machine can be easily reversed to the original state after the conversion.
+## Funktionen
 
-The project has been in active development and supported for 4 years with continuous improvements. Hundreds of machines have been converted to PID control already.
+- Temperaturregelung mit vorausschauendem Aufheizen, Ausgleich beim Bezug und Autotune
+- Bohnen mit Röstgrad im Webinterface wählen, die Temperatur stellt sich danach ein
+- Bezug nach Zeit oder Gewicht mit einer Bluetooth-Waage (Bookoo, auch Acaia, Decent, WeighMyBru und Felicita)
+- Mahlgrad je Bohne: Nach jedem Bezug mit Waage steht da, ob er passt oder wie weit die Mühle zu verstellen ist
+- Die originale Heizlampe blinkt, wenn die Maschine bereit ist
+- Rückspülprogramm, Dampf, automatisches Ausschalten, Bezugsliste
+- Update über WLAN, Sicherung der Einstellungen
 
-You can find our project website here: [Clever Coffee Website](https://clevercoffee.de).
+> **Stand:** Gebaut und am PC getestet, aber noch nicht an einer echten Maschine erprobt.
+> Beim ersten Start deshalb dabeibleiben und den Netzstecker in Reichweite haben.
 
-This software is Open Source: free of charge for you and customizable to your personal needs.
+## Erste Installation
 
-We recommend you have a look at the manual before starting a build, you can find the german one [here](https://rancilio-pid.github.io/ranciliopid-handbook/). It is currently being reworked to include all the latest features. The english one is sadly still very outdated but will also be updated soon.
+Die erste Installation läuft über USB. **Vorher den Netzstecker der Maschine ziehen**, der ESP32 bekommt seinen Strom dann aus dem USB-Kabel.
 
-## Chat and Support
-You will find more information, discussions, and support on our [Discord](https://discord.gg/Kq5RFznuU4) server.
-If you want to be part of the project and help with development of hardware, software and documentation you will also find the right channels there.
-**Please keep in mind that we primarily give support for our own pcbs. We may not be able to help with any hardware solutions that are not based on our own pcbs.**
-**Please do not offer any kind of pcb derivatives of our design or own developments without contacting us before.**
+Alle Befehle in PowerShell im Ordner dieses Projekts ausführen.
 
-Video tutorial on how to flash the firmware (a little outdated but mostly still valid):<br>
-https://youtu.be/KZPjisOEcQ4
+### 1. Alte Firmware sichern
 
-## Version
-With Version 3.3.0 we bring the last major release with support for ESP8266 and ESP32.
-There will only be bug fix releases for ESP8266 from there on. 
-Further development, with new features, will only be done for ESP32.
-"master" branch contains the current development only for esp32.
-"master-esp8266" branch contains last version for ESP8266 and ESP32.
+`COM3` durch den eigenen Anschluss ersetzen. Er steht im Geräte-Manager unter „Anschlüsse (COM & LPT)“.
 
-## What is possible after installation into your espresso machine?
- * Control of the brew temperature with an accuracy of up to +/- 0,1°.
- * Reaches the target temperature within 5 to 10 minutes after switching on (you should, however, wait a bit longer, e.g. 20 min depending on the machine to heat up the group head etc.)
- * Set PID parameters and monitor current temperature and heater output on a web page hosted on the ESP controller
- * Separate PID for steam mode with own parameters and target temperature (can be enabled in the web interface/MQTT or using the steam switch)
- * Automatically brew by set time including pre-infusion timing.
- * Automatically brew by weight when scale components are built in.
- * Possible to change brew and steam switches to push buttons. Brew push button then has two actions: short press for brew, long press to flush.
- * Allows brew switch detection (e.g. for the shot timer) by using an optocoupler module when deciding not to control the pump from the ESP ([details](https://rancilio-pid.github.io/ranciliopid-handbook/de/customization/brueherkennung.html#konfiguration-der-erkennung)).
-* MQTT (IoT) support to monitor and manipulate all important parameters.
- * Choose from multiple designs for the display (including vertical), possibility to integrate custom designs
- * Over-The-Air updates of the firmware (WiFi)
+```powershell
+& "$HOME\.platformio\penv\Scripts\python.exe" "$HOME\.platformio\packages\tool-esptoolpy\esptool.py" --port COM3 read_flash 0 0x400000 "$HOME\silvia-alt.bin"
+```
 
-User feedback and suggestions for further development of the software are most welcome.
-You are welcome to help us in our mission to make better espresso. :)
+Die Datei enthält die alte Firmware mit allen Einstellungen und dem WLAN-Passwort. Nicht weitergeben.
 
-Thanks to every single supporter!
+### 2. Neue Firmware aufspielen
+
+```powershell
+& "$HOME\.platformio\penv\Scripts\pio.exe" run -t upload
+```
+
+### 3. Prüfen
+
+1. USB-Kabel abziehen, Netzstecker einstecken, Maschine einschalten.
+2. **Im Standby muss die Heizlampe dunkel sein.** Leuchtet sie, sofort den Netzstecker ziehen: Dann ist die Relais-Polarität falsch.
+3. Im Browser `http://silvia.local` öffnen (oder den bisherigen Namen der Maschine). Klappt das nicht, siehe [WLAN](#wlan).
+4. Unter *Einstellungen → System* steht, was aus der alten Firmware übernommen wurde.
+5. Prüfen, ob die angezeigte Temperatur bei kalter Maschine etwa der Raumtemperatur entspricht.
+6. Einschalten und beobachten: Die Lampe geht an, die Temperatur steigt innerhalb von etwa einer Minute.
+7. Kurz Wasser beziehen: Der Brühschalter startet und stoppt die Pumpe.
+8. Waage einschalten. Sie wird gesucht, sobald die Maschine an ist, und danach gemerkt.
+9. Fertig: Die Reglerwerte sind an dieser Maschine gemessen und schon eingestellt. Autotune ist nur nach einem Umbau nötig, etwa bei einem anderen Sensor.
+
+**Autotune:** Die Silvia E schaltet sich nach 30 Minuten selbst ab, deshalb in dieser Reihenfolge:
+
+1. Aufheizen, bis „Bereit“ angezeigt wird, dann noch etwa 10 Minuten durchwärmen lassen.
+2. Am Schalter aus- und nach 10 Sekunden wieder einschalten.
+3. Im Webinterface das Heizen einschalten und unter *Einstellungen → Regelung* sofort Autotune starten. Das dauert etwa 15 Minuten, solange kein Wasser beziehen.
+
+Autotune überschreibt die gemessenen Standardwerte (Kp 6, Ti 280, Td 20) und stellt für den trägen Sensor derzeit eher zu vorsichtig ein.
+
+Hat die Firmware keine vollständige alte Konfiguration gefunden, steht die Maschine auf „nicht bestätigt“ und schaltet nichts. Dann unter *Einstellungen → Hardware* die Angaben eintragen und bestätigen.
+
+### Zurück zur alten Firmware
+
+Netzstecker ziehen, USB anschließen und die Sicherung zurückspielen:
+
+```powershell
+& "$HOME\.platformio\penv\Scripts\python.exe" "$HOME\.platformio\packages\tool-esptoolpy\esptool.py" --port COM3 write_flash 0 "$HOME\silvia-alt.bin"
+```
+
+## Benutzung
+
+### Lampe
+
+| Heizlampe | Bedeutung |
+|---|---|
+| lange an | heizt |
+| fünfmal kurz hintereinander | gerade bereit geworden |
+| etwa alle 4 s zweimal kurz | bereit |
+| aus | Standby, Fehler oder gerade kein Heizbedarf |
+
+Die Lampe hängt fest an der Heizung. Das Blinken nutzt deshalb nur die Leistung, die zum Warmhalten ohnehin nötig ist.
+
+„Bereit“ heißt: Boiler **und** Brühgruppe sind warm. Der Boiler braucht nur wenige Minuten, die schwere Gruppe nach der Simulation etwa eine Viertelstunde. Die Gruppe hat keinen Sensor, ihre Temperatur ist berechnet. Unter *Einstellungen → Aufheizen* lässt sich das an die eigene Maschine anpassen, ebenso die Toleranz für „Bereit“ (Standard ±0,5 °C).
+
+Boiler- und Gruppentemperatur werden im Betrieb höchstens einmal pro Minute gespeichert. Nach dem Einschalten rechnet die Maschine aus der Abkühlung des Boilers zurück, wie warm die Gruppe noch ist. Nach einer kurzen Pause ist sie deshalb viel schneller „Bereit“.
+
+### Temperatur nach Bohne
+
+| | hell | mittel | dunkel |
+|---|---|---|---|
+| Arabica | 95 °C | 93 °C | 90 °C |
+| Mischung | 94 °C | 92 °C | 89 °C |
+| Robusta | 92 °C | 90 °C | 87 °C |
+
+Das sind Startwerte. Für jede Bohne kann stattdessen eine eigene Temperatur gesetzt werden.
+
+### Zielzeit und Mahlgrad
+
+Jede Bohne hat eine Zielzeit. Ohne eigene Angabe wird sie berechnet: 30 s (hell), 28 s (mittel) oder 26 s (dunkel) bei doppelt so viel Kaffee wie Pulver, zum Beispiel 36 g aus 18 g. Soll mehr oder weniger in die Tasse, ändert sich die Zeit im gleichen Verhältnis, begrenzt auf 20 bis 40 s. Die Zielzeit stoppt den Bezug nicht, das macht weiter das Gewicht.
+
+1. Unter *Einstellungen → Mühle* den kleinsten Schritt der Skala eintragen und ob eine kleinere Zahl feiner mahlt.
+2. Bei der Bohne den Mahlgrad eintragen, auf dem die Mühle steht.
+3. Mit Waage beziehen. Auf der Startseite steht danach, ob der Mahlgrad passt oder welche Einstellung besser wäre.
+4. Mühle verstellen und den Vorschlag mit einem Klick übernehmen.
+
+Mahlgrad vergessen? Unter *Bezüge* lässt er sich bei jedem Bezug nachtragen oder ändern, die Empfehlung wird dann neu berechnet. Steht die Bohne noch auf demselben falschen Wert, wird sie mit berichtigt.
+
+Am Anfang rechnet die Maschine mit 6 % mehr Zeit je Schritt feiner. Aus Bezügen derselben Bohne mit verschiedenen Mahlgraden lernt sie, wie stark die eigene Mühle wirkt. Gleiche Pulvermenge und gleiches Andrücken sind dafür wichtig. Nach dem Verstellen erst etwa 3 g durchmahlen und wegwerfen, sonst steckt noch altes Mahlgut in der Mühle.
+
+Bewertet wird nur, wie schnell der Kaffee läuft. Wie viel tatsächlich aus dem Pulver gelöst wurde, lässt sich damit nicht messen, dafür bräuchte es ein Refraktometer. Am Ende entscheidet der Geschmack: Ist der Kaffee bitter, die Zielzeit verkürzen, ist er sauer, verlängern.
+
+### Nachtropfzeit
+
+Nach dem Abschalten der Pumpe läuft noch etwas nach, und die Waage meldet das Gewicht leicht verspätet. Die Maschine stoppt deshalb um die Nachtropfzeit früher (Standard 1,2 s). Sie lernt den Wert nach jedem Bezug selbst nach. Unter *Einstellungen → Waage* lässt er sich ändern oder das Lernen abschalten.
+
+### WLAN
+
+Die Zugangsdaten der alten Firmware sollten weiter gelten. Findet die Maschine ihr WLAN nicht, öffnet sie das Netz `Silvia-Setup` (Passwort `CleverCoffee`). Verbinden und `http://192.168.4.1` öffnen.
+
+Dieses Netz erscheint auch, wenn das eigene WLAN länger als 3 Minuten ausfällt. Sein Passwort ist öffentlich bekannt. Wer das nicht möchte, setzt unter *Einstellungen → Passwortschutz* ein eigenes Passwort für das Webinterface.
+
+### Updates
+
+Über *Einstellungen → Firmware-Update* die Datei `.pio\build\silvia\firmware.bin` hochladen. Das geht nur im Standby.
+
+## Sicherheit
+
+- Das Sicherheitsthermostat und das Dampfthermostat müssen in Reihe zur Heizung bleiben. Schließt das SSR dauerhaft durch, kann die Firmware das nur melden, nicht abschalten. Bei „Sofort den Netzstecker ziehen“ genau das tun.
+- Bei ungültigem Sensorwert, Übertemperatur, fehlendem Temperaturanstieg oder zu langem Heizen schaltet die Heizung ab, bis der Fehler quittiert ist.
+- Wer etwa 3 Minuten ohne Pause Heißwasser zapft, kann die Meldung „Die Heizung wirkt nicht“ auslösen, obwohl nichts defekt ist. Quittieren und wieder einschalten.
+- Nach einem Absturz oder Neustart bleibt die Maschine im Standby.
+- Das Webinterface ist nur für das eigene WLAN gedacht. Die Verbindung ist unverschlüsselt. Ein Passwort lässt sich in den Einstellungen setzen.
+
+## Entwicklung
+
+Aufbau, Verdrahtung und HTTP-API stehen in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
+
+| Ordner | Inhalt |
+|---|---|
+| `components/core` | Regelung und Ablauf, läuft auch auf dem PC |
+| `components/scale` | Bluetooth-Waage |
+| `src` | ESP32: Ausgänge, Sensor, Speicher, WLAN, Webserver |
+| `web` | Webinterface, wird in die Firmware eingebettet |
+| `test` | Tests für den PC mit simulierter Maschine |
+
+Firmware bauen:
+
+```powershell
+& "$HOME\.platformio\penv\Scripts\pio.exe" run
+```
+
+Webinterface ohne Maschine ausprobieren, danach `http://localhost:8080` öffnen:
+
+```powershell
+node tools/mock-server.mjs
+```
+
+Tests (brauchen CMake, Ninja und einen C++20-Compiler):
+
+```powershell
+cmake -S test/host -B build/host -G Ninja; cmake --build build/host; ctest --test-dir build/host --output-on-failure
+```
+
+```powershell
+python test/platform/run.py
+```
+
+Der Test der Waage steht in [components/scale/README.md](components/scale/README.md).
+
+## Lizenz
+
+Siehe [LICENSE](LICENSE). Die Waagenprotokolle stammen zum Teil aus AcaiaArduinoBLE (MIT) von Tate Mazer und Pio Baettig.
