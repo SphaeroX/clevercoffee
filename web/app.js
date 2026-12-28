@@ -1437,10 +1437,10 @@ function systemFacts() {
 
 const PAGES = {
   regelung: ['Regelung', () => settings.plant.valid ? 'ausgemessen' : `Kp ${short(settings.pid.kp)}`, tunePage],
-  aufheizen: ['Aufheizen', () => '', () => [
+  aufheizen: ['Aufheizen', () => settings.overheat ? 'schnell' : 'ohne Überheizen', () => [
     h('p', null, 'Der Boiler ist in wenigen Minuten heiß, die schwere Brühgruppe braucht länger. „Bereit“ erscheint erst, wenn beide so weit sind.'),
-    h('p', { class: 'quiet' }, 'Damit das schnell geht, heizt die Maschine den Boiler vorübergehend bis 115 °C. Sie berechnet laufend, wann sie die Heizung ausschalten muss, damit Boiler und Gruppe gleichzeitig fertig sind. War die Maschine noch warm, heizt sie entsprechend kürzer oder gar nicht darüber. Solange der Boiler zu heiß ist, spült der Brühschalter nur.'),
     h('div', { class: 'fields' },
+      B('overheat', { label: 'Schnell aufheizen', help: 'Heizt den Boiler vorübergehend bis 115 °C, damit die Brühgruppe schneller warm wird, und schaltet rechtzeitig wieder ab. Solange der Boiler zu heiß ist, spült der Brühschalter nur. Ausgeschaltet heizt die Maschine direkt auf Brühtemperatur. Kaffee geht dann schon nach wenigen Minuten, aber mit kühler Gruppe. „Bereit“ kommt nach einem Kaltstart erst nach rund 35 statt 21 Minuten, also nicht mehr vor der Abschaltung der Silvia E nach 30 Minuten.' }),
       N('readyBand', { label: 'Toleranz für „Bereit“', unit: 'K', min: 0.2, max: 2, by: 0.1, help: 'So weit darf die Temperatur nach oben und unten vom Ziel abweichen, damit „Bereit“ erscheint und die Lampe blinkt. Bei 0,5 und einem Ziel von 94 °C also von 93,5 bis 94,5 °C.' }),
       N('coast', { label: 'Heizung früher abschalten', unit: 's', min: 2, max: 40, by: 1, help: 'So lange steigt die Temperatur nach dem Abschalten noch weiter. Die Maschine lernt den Wert bei jedem Kaltstart selbst.' }))]],
   dampf: ['Dampf', () => `${short(settings.steamTemp)} °C`, () => [h('div', { class: 'fields' },

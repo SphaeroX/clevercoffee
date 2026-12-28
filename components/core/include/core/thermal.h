@@ -72,6 +72,8 @@ class Thermal {
     /// Boilertemperatur ohne den Verzug des Sensors.
     float boilerNowC() const;
     void planWarmup(bool overheat);
+    /// Nach kaltem Wasser faellt der Messwert erst steil und faengt sich dann; vorher laesst er sich nicht hochrechnen.
+    bool sensorSettled() const;
     PidGains steamGains() const;
 
     const Settings& settings_;
@@ -89,6 +91,7 @@ class Thermal {
     bool startedWarm_ = false;
     bool steamDrawn_ = false;   // Dampfentnahme erkannt, es wird voll nachgeheizt
     float invalidS_ = 0;
+    float sinceDrawS_ = 1e6f;   // seit dem letzten Bezug oder Spuelen
     float recoverS_ = 0;        // so lange darf die Erholung nach einem Bezug noch dauern
     float learnedIntegral_ = 0; // Abweichung der wahren Halteleistung vom Modell
     bool ready_ = false;

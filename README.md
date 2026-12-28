@@ -75,7 +75,7 @@ Die Datei enthält die alte Firmware mit allen Einstellungen und dem WLAN-Passwo
 2. Am Schalter aus- und nach 10 Sekunden wieder einschalten.
 3. Im Webinterface das Heizen einschalten und unter *Einstellungen → Regelung* sofort Autotune starten. Das dauert etwa 15 Minuten, solange kein Wasser beziehen.
 
-Autotune überschreibt die gemessenen Standardwerte (Kp 6, Ti 280, Td 20) und stellt für den trägen Sensor derzeit eher zu vorsichtig ein.
+Autotune überschreibt die gemessenen Standardwerte (Kp 6, Ti 280, Td 20). An derselben Maschine sollte es ähnliche Werte finden.
 
 Hat die Firmware keine vollständige alte Konfiguration gefunden, steht die Maschine auf „nicht bestätigt“ und schaltet nichts. Dann unter *Einstellungen → Hardware* die Angaben eintragen und bestätigen.
 
@@ -102,7 +102,7 @@ Die Lampe hängt fest an der Heizung. Das Blinken nutzt deshalb nur die Leistung
 
 „Bereit“ heißt: Boiler **und** Brühgruppe sind warm. Der Boiler braucht nur wenige Minuten, die schwere Gruppe deutlich länger. Sie hat keinen Sensor, ihre Temperatur ist berechnet. Die Toleranz des Boilers für „Bereit“ steht unter *Einstellungen → Aufheizen* (Standard ±0,5 °C).
 
-Damit die Gruppe so schnell wie möglich warm wird, heizt die Maschine den Boiler vorübergehend bis 115 °C und schaltet dann rechtzeitig ab, sodass Boiler und Gruppe gleichzeitig fertig sind. Kalt dauert das nach der Simulation etwa 21 Minuten, bei gleichbleibender Brühtemperatur wären es über 35. War die Maschine noch warm, heizt sie entsprechend kürzer oder gar nicht darüber.
+Damit die Gruppe so schnell wie möglich warm wird, heizt die Maschine den Boiler vorübergehend bis 115 °C und schaltet dann rechtzeitig ab, sodass Boiler und Gruppe gleichzeitig fertig sind. Kalt dauert das nach der Simulation etwa 21 Minuten, bei gleichbleibender Brühtemperatur wären es über 35. War die Maschine noch warm, heizt sie entsprechend kürzer oder gar nicht darüber. Unter *Einstellungen → Aufheizen* lässt sich „Schnell aufheizen“ abschalten, dann geht der Boiler direkt auf Brühtemperatur. „Bereit“ kommt dann nach einem Kaltstart nicht mehr vor der Abschaltung der Silvia E nach 30 Minuten.
 
 **Solange der Boiler zu heiß ist, startet der Brühschalter nur ein Spülen und keinen Bezug.** Auch aus dem Heißwasserhahn kommt dann Dampf, wie nach dem Schäumen.
 

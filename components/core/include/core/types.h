@@ -107,6 +107,7 @@ struct Settings {
     float steamTempC = 120;
     float brewBoostPct = 45;      // Vorsteuerung waehrend des Bezugs
     float coastS = 30;            // gelernte Vorhaltezeit beim Aufheizen
+    bool overheat = true;         // Boiler zum Durchwaermen ueber die Bruehtemperatur heizen
     float readyBandK = 0.5f;      // "Bereit" bis zu dieser Abweichung vom Sollwert
 
     LampMode lamp = LampMode::Continuous;

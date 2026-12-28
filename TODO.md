@@ -37,6 +37,8 @@
 
 ## Später
 
-- [ ] Autotune rechnet für den trägen Sensor zu vorsichtig (Kp 2,57 / Ti 372, Temperatur lief auf 94,5 °C).
-      Bis das angepasst ist, Autotune nicht erneut starten, es überschreibt die besseren Werte
+- [x] Adaptives Aufheizen abschaltbar: *Einstellungen → Aufheizen → Schnell aufheizen* (geflasht am 28.12.2026)
+- [x] Autotune rechnete für den trägen Sensor zu vorsichtig (Kp 2,57 / Ti 372). Aus denselben Messwerten kommt jetzt
+      etwa Kp 6 / Ti 280 / Td 19 heraus (geflasht am 28.12.2026, an der Maschine nicht erneut ausgeführt)
+- [x] Nachheizen nach dem Spülen lief nur mit 11,5 % statt voll (geflasht am 28.12.2026, an der Maschine noch nicht nachgeprüft)
 - [ ] Display prüfen: Beim Start über USB wurde keines gefunden

@@ -180,8 +180,15 @@ TEST(brewPhasesAndTimeTarget) {
 
 TEST(simcMatchesHandCalculation) {
     const PidGains g = simcGains(0.005f, 8);
-    CHECK_NEAR(g.kp, 1 / (0.005 * 19.2), 0.01);
-    CHECK_NEAR(g.ti, 76.8, 0.01);
+    CHECK_NEAR(g.kp, 1 / (0.005 * 20.2), 0.01);
+    CHECK_NEAR(g.ti, 141.4, 0.01);
+    CHECK_NEAR(g.td, 4, 0.01);
+    // Die gemessene Strecke der echten Maschine ergibt die eingestellten Standardwerte.
+    const Settings def;
+    const PidGains real = simcGains(def.plant.gain, def.plant.delay);
+    CHECK_NEAR(real.kp, def.pid.kp, 0.2);
+    CHECK_NEAR(real.ti, def.pid.ti, 5);
+    CHECK_NEAR(real.td, def.pid.td, 1);
 }
 
 TEST_MAIN()

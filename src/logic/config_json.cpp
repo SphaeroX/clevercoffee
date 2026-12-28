@@ -118,6 +118,7 @@ std::string write(const AppConfig& c, bool stored) {
         .number("steamTemp", s.steamTempC)
         .number("brewBoost", s.brewBoostPct)
         .number("coast", s.coastS)
+        .boolean("overheat", s.overheat)
         .number("readyBand", s.readyBandK)
         .integer("lamp", static_cast<int>(s.lamp))
         .integer("powerOn", static_cast<int>(s.powerOn))
@@ -187,7 +188,7 @@ class Reader {
         // "warmupBoost" und "groupTau" stehen noch in alten Sicherungen und werden ueberlesen.
         if (!object(root, "",
                     {"hw", "beans", "activeBean", "pid", "plant", "sensorOffset", "steamTemp", "brewBoost", "warmupBoost",
-                     "groupTau", "coast", "readyBand", "lamp", "powerOn", "standbyEnabled", "standbyMin", "scale", "grinder", "backflush",
+                     "groupTau", "coast", "overheat", "readyBand", "lamp", "powerOn", "standbyEnabled", "standbyMin", "scale", "grinder", "backflush",
                      "hostname", "limits"})) {
             return;
         }
@@ -215,6 +216,7 @@ class Reader {
         }
         number(root, "brewBoost", s_.brewBoostPct);
         number(root, "coast", s_.coastS);
+        boolean(root, "overheat", s_.overheat);
         number(root, "readyBand", s_.readyBandK);
         enumeration(root, "lamp", s_.lamp, 2);
         enumeration(root, "powerOn", s_.powerOn, 2);

@@ -39,7 +39,7 @@ Sicherheitsthermostat (165 °C) und Dampfthermostat (140 °C) bleiben in Reihe z
 2. Halten: PID mit Sollwert-Gewichtung, gefilterter D-Anteil auf dem Messwert, Anti-Windup, Vorsteuerung aus dem Streckenmodell.
 3. Bezug: Leistungsvorsteuerung `brewBoostPct`, I-Anteil eingefroren.
 4. Durchwärmen: siehe unten. Die Brühgruppe hat keinen Sensor. `groupC` ist ein Modellwert und wird überall als Schätzung bezeichnet.
-5. Autotune: drei kurze Heizimpulse, dazwischen Abkühlen. Der Abstand der Abkühlgeraden vor und nach einem Impuls ergibt die Verstärkung, ihre Steigung die Verluste, der zeitliche Schwerpunkt des Anstiegs die Verzögerung, daraus PID nach SIMC. Dauert etwa 10 bis 15 min.
+5. Autotune: drei kurze Heizimpulse, dazwischen Abkühlen. Der Abstand der Abkühlgeraden vor und nach einem Impuls ergibt die Verstärkung, ihre Steigung die Verluste, der zeitliche Schwerpunkt des Anstiegs die Verzögerung, daraus der PID in Anlehnung an SIMC (`simcGains()`: Tempo `0,65 * Verzögerung + 15 s`, `Kp = 1 / (Verstärkung * Tempo)`, `Ti = 7 * Tempo`, `Td = Verzögerung / 2`). Für diese Maschine kommen so die Standardwerte 6 / 280 / 20 heraus. Dauert etwa 10 bis 15 min.
    - Gemessen wird erst, wenn der Sensor beruhigt ist. An der echten Maschine liegt die Verzögerung bei rund 30 s.
    - Die Silvia E schaltet 30 min nach dem Einschalten ab. War der Boiler beim Einschalten schon fast auf Brühtemperatur (`Thermal::startedWarm`), startet Autotune darum sofort, ohne auf die geschätzte Gruppe zu warten.
 
@@ -56,7 +56,8 @@ In jedem Schritt rechnet die Firmware voraus, wie warm die Gruppe wäre, wenn si
 - Die Gruppe gilt als warm, wenn ihr höchstens 2 K (`kGroupReadyK`) bis zu ihrer Ruhetemperatur fehlen. Diese liegt unter der Boilertemperatur, weil die Gruppe Wärme abstrahlt.
 - Ist die Gruppentemperatur unbekannt (warmer Boiler ohne gemerkten Stand), wird nicht überheizt.
 - Ist der Boiler mehr als 8 K zu heiß, startet der Brühschalter nur ein Spülen, ein Taster eines von höchstens 10 s. Rückspülen startet dann nicht und überheizt auch selbst nie.
-- Wird beim Durchwärmen Wasser entnommen und reicht der Überschuss nicht mehr, wird nachgeladen.
+- Wird beim Durchwärmen Wasser entnommen und reicht der Überschuss nicht mehr, wird mit voller Leistung nachgeladen. Entschieden wird das erst, wenn sich der Messwert gefangen hat (`Thermal::sensorSettled`): Direkt nach dem kalten Wasser fällt er so steil, dass die Hochrechnung viel zu tief läge.
+- `overheat: false` schaltet das Überheizen ab. Der Boiler geht dann direkt auf Brühtemperatur, „Bereit“ wartet weiter auf die Gruppe (kalt gut 35 min in der Simulation).
 - Im Betrieb wird erst wieder überheizt, wenn der Gruppe mehr als 6 K fehlen.
 
 Die festen Werte in `components/core/group.cpp`:
@@ -166,7 +167,7 @@ Befehle: `on`, `off`, `steam_on`, `steam_off`, `backflush_start`, `backflush_sto
  "beans":[{"name":"Meine Bohne","species":0,"roast":1,"temp":0,"effectiveTemp":93,"preinfuse":0,"pause":0,"target":0,"targetWeight":0,"dose":18,"goal":0,"effectiveGoal":28,"grind":0}],
  "activeBean":0,"pid":{"kp":6,"ti":280,"td":20},
  "plant":{"valid":true,"gain":0.00419,"delay":38.7,"loss":0.000237,"ambient":22},
- "sensorOffset":0,"steamTemp":120,"brewBoost":45,"coast":30,"readyBand":0.5,
+ "sensorOffset":0,"steamTemp":120,"brewBoost":45,"coast":30,"overheat":true,"readyBand":0.5,
  "lamp":2,"powerOn":0,"standbyEnabled":true,"standbyMin":35,
  "scale":{"enabled":true,"autoTare":true,"timer":true,"lag":1.2,"learnLag":true,"name":"","address":""},
  "grinder":{"step":1,"finerIsLower":true,"slope":0,"trust":0,"since":0,"effect":0.06},

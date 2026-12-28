@@ -44,7 +44,7 @@ function defaultSettings() {
     activeBean: 0,
     pid: { kp: 6, ti: 280, td: 20 },
     plant: { valid: false, gain: 0.0045, delay: 8, loss: 0.0005, ambient: 22 },
-    sensorOffset: 0, steamTemp: 120, brewBoost: 45, coast: 30, readyBand: 0.5,
+    sensorOffset: 0, steamTemp: 120, brewBoost: 45, coast: 30, overheat: true, readyBand: 0.5,
     lamp: 2, powerOn: 0, standbyEnabled: true, standbyMin: 35,
     scale: { enabled: true, autoTare: true, timer: true, lag: 1.2, learnLag: true, name: 'BOOKOO_SC 123456', address: 'c4:be:84:00:11:22' },
     grinder: { step: 0.5, finerIsLower: true, slope: 0, trust: 0, since: 0 },
@@ -101,7 +101,7 @@ function advise(b) {
 }
 // Vereinfacht: überheizen, bis der Gruppe noch 8 K fehlen (die Firmware rechnet das voraus).
 const groupRest = () => effective(bean()) - 0.17 * (effective(bean()) - 22);
-const charging = () => ['heating', 'soaking'].includes(sim.state) && sim.group < groupRest() - 8;
+const charging = () => settings.overheat && ['heating', 'soaking'].includes(sim.state) && sim.group < groupRest() - 8;
 const setpoint = () => sim.state === 'steam' ? settings.steamTemp : sim.on ? charging() ? 115 : effective(bean()) : 0;
 const tooHot = () => sim.temp > effective(bean()) + 8;
 const busy = () => ['brewing', 'flushing', 'backflush', 'autotune'].includes(sim.state);

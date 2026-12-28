@@ -78,6 +78,38 @@ TEST(tunedLoopToleratesPlantDrift) {
     }
 }
 
+TEST(tuneOnTheRealMachineIsNeitherLazyNorNervous) {
+    TuneRig tuned(realSilvia());
+    tuned.tuneToEnd();
+    Settings s = factorySettings();
+    const PidGains standard = s.pid;
+    s.pid = tuned.machine.settings().pid;
+    s.plant = tuned.machine.settings().plant;
+    CHECK_LE(std::fabs(s.pid.kp / standard.kp - 1), 0.25);
+    CHECK_LE(std::fabs(s.pid.ti / standard.ti - 1), 0.25);
+    // Auch wenn sich die Maschine aendert, schwingt nichts.
+    for (int drift = 0; drift < 5; ++drift) {
+        PlantParams p = realSilvia();
+        p.boilerJK *= drift == 1 ? 0.75 : drift == 2 ? 1.25 : 1;
+        p.lagS *= drift == 3 ? 1.25 : 1;
+        p.deadS *= drift == 3 ? 1.25 : 1;
+        p.groupJK *= drift == 4 ? 0.6 : 1;
+        WarmRig r(s, p);
+        r.boot();
+        r.cmd(Command::PowerOn);
+        r.run(1200);
+        r.brewSwitch = true;
+        r.run(28);
+        r.brewSwitch = false;
+        r.run(150);
+        float lo = 1000, hi = 0;
+        r.runUntil([&] { lo = std::min(lo, r.st().tempC); hi = std::max(hi, r.st().tempC); return false; }, 900);
+        std::printf("  Abweichung %d: %.2f bis %.2f Grad\n", drift, lo, hi);
+        CHECK_LE(hi - 93, 0.6);
+        CHECK_LE(93 - lo, 0.6);
+    }
+}
+
 TEST(refusedWhenColdOrOff) {
     Rig r(TuneRig::settings());
     r.boot();

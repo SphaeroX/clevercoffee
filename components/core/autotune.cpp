@@ -37,9 +37,13 @@ bool inside(float v, float lo, float hi) {
 } // namespace
 
 PidGains simcGains(float gain, float delay) {
-    // Etwas ruhiger als die Standardwahl (= delay): Reserve fuer Pulsfenster und Modellfehler.
-    const float closedLoop = 1.4f * delay;
-    return {1 / (gain * (closedLoop + delay)), 4 * (closedLoop + delay), delay / 3};
+    // Der groesste Teil der gemessenen Verzoegerung ist Traegheit des Sensors, keine Totzeit; die gleicht der
+    // D-Anteil aus. Dazu kommt ein fester Zuschlag, vor allem fuer den Messfilter: Er zaehlt nur bei schnellen Sensoren.
+    // An der Silvia E (0,00419 und 38,7 s) ergibt das die erprobten Werte 6 / 280 / 20.
+    constexpr float kLagShare = 0.65f;
+    constexpr float kExtraS = 15;
+    const float pace = kLagShare * delay + kExtraS;
+    return {1 / (gain * pace), 7 * pace, delay / 2};
 }
 
 void Autotune::Line::add(float time, float value) {

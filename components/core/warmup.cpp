@@ -35,12 +35,15 @@ void Warmup::begin(const Warmth& now, float setC, const PlantModel& plant, bool 
     stage_ = cold ? Stage::Charge : Stage::Hold;
 }
 
-void Warmup::update(const Warmth& now, float setC, const PlantModel& plant, bool groupKnown, float coastS) {
+void Warmup::update(const Warmth& now, float setC, const PlantModel& plant, bool groupKnown, float coastS, bool settled) {
     if (stage_ == Stage::Hold && groupKnown && missing(now, setC, plant) > kRechargeK) {
         stage_ = Stage::Charge;
     }
     if (stage_ == Stage::Charge && enough(now, setC, plant, coastS)) {
         stage_ = Stage::Release;
+    }
+    if (stage_ == Stage::Release && !settled) {
+        return;
     }
     if (stage_ == Stage::Release && !enough(now, setC, plant, 0, kShortK)) {
         stage_ = Stage::Charge;

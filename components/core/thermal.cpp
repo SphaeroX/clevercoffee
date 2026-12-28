@@ -15,6 +15,7 @@ constexpr float kGroupLeaveK = 5;
 constexpr float kSensorMaxC = 120;     // Rohwert beim Durchwaermen, unter dem Messbereich beider Sensoren
 constexpr float kAheadMaxK = 20;
 constexpr float kFlattenS = 10;        // nach coastS, bis der Messwert flach ist
+constexpr float kSettledSlope = -0.15f;    // K/s; von allein kuehlt der Boiler hoechstens mit 0,05
 constexpr float kSteamBandK = 3;
 constexpr float kSteamLeaveK = 6;
 constexpr float kSteamDrawSlope = -0.05f;  // K/s
@@ -92,12 +93,20 @@ float Thermal::boilerSetC() const {
     return std::max(brewSetC(), std::min(kWarmupMaxC, kSensorMaxC - settings_.sensorOffsetC));
 }
 
+bool Thermal::sensorSettled() const {
+    // Liegt schon der Messwert selbst unter der Bruehtemperatur, ist nichts mehr abzuwarten.
+    return brewC() <= brewSetC() || (sinceDrawS_ > settings_.plant.delay && estimator_.slope() > kSettledSlope);
+}
+
 void Thermal::planWarmup(bool overheat) {
     const Warmup::Stage before = warmup_.stage();
     const float chargeRawC = boilerSetRawC();
     const bool full = brewHeat_.phase() == HeatUp::Phase::Full;
     if (overheat) {
-        warmup_.update({boilerNowC(), group_.temp()}, brewSetC(), settings_.plant, group_.known(), full ? settings_.coastS + kFlattenS : 0);
+        // Sonst saehe es nach einem kurzen Nachladen so aus, als waere die Waerme gleich wieder weg.
+        const float ahead = std::clamp(brewHeat_.aheadAfterCut(heatInput(0, 0, 0)), -kAheadMaxK, kAheadMaxK);
+        warmup_.update({brewC() + ahead, group_.temp()}, brewSetC(), settings_.plant, group_.known(),
+                       full ? settings_.coastS + kFlattenS : 0, sensorSettled());
     } else {
         warmup_.stop();
     }
@@ -112,6 +121,12 @@ void Thermal::planWarmup(bool overheat) {
             brewHeat_.cut(heatInput(peakRawC_, 0, 0), peakRawC_);
         }
     } else {
+        if (warmup_.stage() == Warmup::Stage::Charge && brewHeat_.phase() == HeatUp::Phase::Coast) {
+            // Aus dem Ausrollen heraus wird sonst nur mit Halteleistung nachgeladen.
+            brewHeat_.begin(estimator_.temp(), boilerSetRawC());
+        }
+        // Das Ziel hat sich mitten im Aufheizen geaendert: Daraus laesst sich der Vorhalt nicht lernen.
+        brewHeat_.disturb();
         brewPid_.reset(boilerSetRawC(), learnedIntegral_);
     }
 }
@@ -120,6 +135,9 @@ void Thermal::enterBrew(bool fromStandby) {
     clearReady();
     recoverS_ = 0;
     warmup_.begin({brewC(), group_.temp()}, brewSetC(), settings_.plant, group_.known());
+    if (!settings_.overheat) {
+        warmup_.stop();
+    }
     brewHeat_.begin(estimator_.temp(), boilerSetRawC());
     if (!fromStandby) {
         brewHeat_.disturb();
@@ -128,8 +146,9 @@ void Thermal::enterBrew(bool fromStandby) {
 }
 
 float Thermal::brew(bool drawing, bool pumping, bool overheat, float dtS) {
+    sinceDrawS_ = drawing ? 0 : std::min(sinceDrawS_ + dtS, 1e6f);
     if (!drawing) {
-        planWarmup(overheat);
+        planWarmup(overheat && settings_.overheat);
     }
     // Im Bezug zaehlt nur die Bruehtemperatur.
     const bool release = !drawing && warmup_.stage() == Warmup::Stage::Release;

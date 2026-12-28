@@ -31,14 +31,18 @@ void HeatUp::coast(float tempC, float setC) {
 }
 
 float HeatUp::ahead(const Input& in) const {
+    // Bei kurzem Nachheizen zeigt der Sensor die Steigung noch nicht; dann zaehlt die Waerme im Boiler.
     const float rolling = in.slope * in.coastS;
-    if (phase_ != Phase::Full) {
-        return rolling;
-    }
-    // Bei kurzem Nachheizen zeigt der Sensor die Steigung noch nicht; dann zaehlt die Waerme, die schon
-    // im Boiler steckt, aber noch nicht gemessen ist.
-    const float unseen = 100 * in.gain * std::min(kEarlyGain * heatedS_, in.delayS) - std::max(in.tempC - startC_, 0.0f);
-    return std::max(rolling, unseen);
+    return phase_ == Phase::Full ? std::max(rolling, unseen(in)) : rolling;
+}
+
+float HeatUp::aheadAfterCut(const Input& in) const {
+    const bool pending = phase_ == Phase::Coast && sinceCutS_ < in.delayS;
+    return pending ? std::max(ahead(in), unseen(in)) : ahead(in);
+}
+
+float HeatUp::unseen(const Input& in) const {
+    return 100 * in.gain * std::min(kEarlyGain * heatedS_, in.delayS) - std::max(in.tempC - startC_, 0.0f);
 }
 
 void HeatUp::cut(const Input& in, float peakC) {
@@ -51,6 +55,8 @@ void HeatUp::cut(const Input& in, float peakC) {
 }
 
 float HeatUp::step(const Input& in) {
+    // Faellt der Messwert nach kaltem Wasser noch, zaehlt der Anstieg ab dem tiefsten Punkt.
+    startC_ = std::min(startC_, in.tempC);
     if (phase_ == Phase::Full) {
         const bool reached = in.tempC + ahead(in) >= in.setC;
         heatedS_ += in.dtS;

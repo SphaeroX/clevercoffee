@@ -1,7 +1,7 @@
 // Autotune: kurze Heizimpulse um den Bruehsollwert, dazwischen Abkuehlen.
 // Vor und nach jedem Impuls liegt eine Abkuehlgerade. Ihr Abstand ergibt die Streckenverstaerkung, ihre
 // Steigung die Verluste, der zeitliche Schwerpunkt des Anstiegs die Verzoegerung; daraus die Reglerwerte
-// nach SIMC. Gemessen wird nur bei beruhigtem Sensor, darum stoert ein traeger Sensor nicht.
+// in Anlehnung an SIMC. Gemessen wird nur bei beruhigtem Sensor, darum stoert ein traeger Sensor nicht.
 #pragma once
 
 #include "core/types.h"
@@ -76,7 +76,7 @@ class Autotune {
     PlantModel plant_;
 };
 
-/// SIMC fuer eine integrierende Strecke mit Totzeit.
+/// Angelehnt an SIMC fuer eine integrierende Strecke, deren Verzoegerung ueberwiegend vom Sensor kommt.
 PidGains simcGains(float gain, float delay);
 
 } // namespace silvia

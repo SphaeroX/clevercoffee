@@ -23,6 +23,8 @@ class HeatUp {
     void begin(float tempC, float setC);
     /// Um so viel steigt die Temperatur noch, wenn die Heizung jetzt ausgeht.
     float ahead(const Input& in) const;
+    /// Ebenso, aber gleich nach dem Abschalten zaehlt weiter, was der Sensor noch nicht zeigt. Eher zu hoch als zu tief.
+    float aheadAfterCut(const Input& in) const;
     /// Volle Leistung vorzeitig beenden; der Boiler laeuft damit voraussichtlich bis peakC.
     void cut(const Input& in, float peakC);
     /// Ab hier nur noch ausrollen lassen; geheizt wurde schon ausserhalb.
@@ -44,6 +46,8 @@ class HeatUp {
 
   private:
     void watchPeak(const Input& in);
+    /// Waerme, die schon im Boiler steckt, aber noch nicht gemessen ist.
+    float unseen(const Input& in) const;
 
     float startBelowK_;
     Phase phase_ = Phase::Done;

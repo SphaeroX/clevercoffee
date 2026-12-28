@@ -475,6 +475,128 @@ TEST(rinsingDuringWarmupIsMadeUpFor) {
     }
 }
 
+namespace {
+
+/// Einstellungen und Waermestand wie beim Test an der echten Maschine am 28.12.2026.
+struct WarmStart : Rig {
+    explicit WarmStart(const Settings& s) : Rig(s, realSilvia()) {
+        for (int i = 0; i < 1500; ++i) {
+            plant.boilerC = 85;
+            plant.groupC = 61;
+            plant.step(0.2, 0, 0, false, 0);
+        }
+        machine.recall({85, 61});
+        boot();
+        cmd(Command::PowerOn);
+    }
+};
+
+} // namespace
+
+// An der echten Maschine stand nach dem Spuelen eine Minute lang "115 Grad" bei nur 11,5 % Leistung.
+TEST(rechargeAfterRinsingHeatsFully) {
+    Settings s = factorySettings();
+    s.beans[0].tempC = 91;
+    for (const int seconds : {3, 6, 10, 20, 30}) {
+        for (const int at : {150, 200, 226, 260, 300, 400, 500}) {
+            WarmStart r(s);
+            r.run(at);
+            r.brewSwitch = true;
+            r.run(seconds);
+            r.brewSwitch = false;
+            double weak = 0, eta = 0;
+            int turns = 0;
+            bool charging = r.st().setC > 100;
+            const uint32_t t0 = r.now;
+            CHECK(r.runUntil([&] {
+                const bool now = r.st().setC > 100;
+                turns += now != charging;
+                charging = now;
+                weak += now && r.st().tempC < 105 && r.out.heaterPct < 50 ? 0.2 : 0;
+                if (r.now - t0 == 60000) eta = r.st().etaS;
+                return r.is(State::Ready);
+            }, 2400));
+            const double ready = (r.now - t0) / 1000.0;
+            std::printf("  %2d s gespuelt nach %d s: bereit nach %.0f s (Anzeige nach 1 min: %.0f), Gruppe %.1f Grad, schwach %.0f s, Wechsel %d\n",
+                        seconds, at, ready, eta + 60, r.plant.groupC, weak, turns);
+            CHECK_LE(weak, 3);
+            CHECK_LE(turns, 4);
+            CHECK(r.st().fault == Fault::None);
+        }
+    }
+}
+
+// Nach langem Spuelen ist der Boiler nicht mehr zu heiss: Der Bruehschalter muss wieder einen Bezug starten.
+TEST(brewSwitchWorksAgainAfterLongRinsing) {
+    int refused = 0;
+    for (const int at : {750, 800, 850}) {
+        for (const int seconds : {20, 30, 40, 50}) {
+            for (const int wait : {30, 45, 60, 75, 90}) {
+                Rig r(factorySettings(), realSilvia());
+                r.boot();
+                r.cmd(Command::PowerOn);
+                r.run(at);
+                r.brewSwitch = true;
+                r.run(seconds);
+                r.brewSwitch = false;
+                r.run(wait);
+                const bool cool = r.plant.boilerC < 95;
+                r.brewSwitch = true;
+                r.run(1);
+                refused += cool && r.is(State::Flushing);
+            }
+        }
+    }
+    std::printf("  Faelschlich gespuelt: %d\n", refused);
+    CHECK_LE(refused, 1); // kurz nach dem Nachladen ist der Boiler nur geschaetzt
+}
+
+TEST(overheatingCanBeSwitchedOff) {
+    Settings s = factorySettings();
+    s.overheat = false;
+    Rig cold(s, realSilvia());
+    cold.boot();
+    cold.cmd(Command::PowerOn);
+    float set = 0, hi = 0;
+    CHECK(cold.runUntil([&] {
+        set = std::max(set, cold.st().setC);
+        hi = std::max(hi, cold.st().tempC);
+        return cold.is(State::Ready);
+    }, 3600));
+    std::printf("  Ohne Ueberheizen: bereit nach %.1f min, Spitze %.1f Grad\n", cold.now / 60000.0, hi);
+    CHECK_LE(set, 93);
+    CHECK_LE(hi, 95);
+
+    // Unterwegs ausgeschaltet: Der Vorhalt lernt nichts Falsches daraus.
+    for (const int at : {170, 180, 200, 220}) {
+        Rig half(factorySettings(), realSilvia());
+        half.boot();
+        half.cmd(Command::PowerOn);
+        half.run(at);
+        Settings off = half.machine.settings();
+        off.overheat = false;
+        half.machine.updateSettings(off);
+        half.run(300);
+        CHECK(half.machine.settings().coastS == off.coastS);
+    }
+
+    // Mitten im Ueberheizen ausgeschaltet: sofort zurueck auf Bruehtemperatur, und wieder ein.
+    Rig r(factorySettings(), realSilvia());
+    r.boot();
+    r.cmd(Command::PowerOn);
+    CHECK(r.runUntil([&] { return r.st().tempC > 100; }, 600));
+    r.machine.updateSettings(s);
+    r.run(1);
+    CHECK(r.st().setC == 93);
+    CHECK(r.out.heaterPct < 30);
+    CHECK_LE(watch(r, 600).lo, 95);
+    s.overheat = true;
+    r.machine.updateSettings(s);
+    r.run(1);
+    CHECK(r.st().setC > 100);
+    CHECK(r.runUntil([&] { return r.is(State::Ready); }, 2400));
+}
+
 TEST(coastIsLearnedAtLowBrewTemperature) {
     Settings s = factorySettings();
     s.beans[0].tempC = 80;

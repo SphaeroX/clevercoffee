@@ -193,6 +193,15 @@ void testSettings() {
     CHECK(patch(c, R"({"steamTemp":125,"readyBand":0.8,"pid":{"kp":7.5},"scale":{"lag":1.5,"drip":2.4},"lamp":1})"));
     CHECK(near(c.machine.readyBandK, 0.8f) && !patch(c, R"({"readyBand":3})"));
     CHECK(near(c.machine.steamTempC, 125) && near(c.machine.pid.kp, 7.5f) && near(c.machine.pid.ti, Settings{}.pid.ti));
+    CHECK(c.machine.overheat && settingsJson(c).find("\"overheat\":true") != std::string::npos);
+    CHECK(patch(c, R"({"overheat":false})") && !c.machine.overheat && !patch(c, R"({"overheat":1})"));
+    {
+        AppConfig stored;
+        const std::string text = storedJson(c);
+        CHECK(parseStored(text.data(), text.size(), stored) && !stored.machine.overheat);
+        CHECK(parseStored("{}", 2, stored) && stored.machine.overheat);   // Stand vor dieser Einstellung
+    }
+    CHECK(patch(c, R"({"overheat":true})"));
     CHECK(patch(c, R"({"warmupBoost":5,"groupTau":6})"));   // aus alten Sicherungen, ohne Wirkung
     CHECK(near(c.machine.scale.lagS, 1.5f) && c.machine.scale.autoTare && c.machine.lamp == LampMode::Once);
 
