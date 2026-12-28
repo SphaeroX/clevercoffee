@@ -106,8 +106,6 @@ struct Settings {
     float sensorOffsetC = 0;      // Anzeige = Sensor - Offset (nicht im Dampfmodus)
     float steamTempC = 120;
     float brewBoostPct = 45;      // Vorsteuerung waehrend des Bezugs
-    float warmupBoostC = 0;       // Boiler beim Durchwaermen so viel waermer fahren
-    float groupTauMin = 6;        // Zeitkonstante der Bruehgruppe
     float coastS = 30;            // gelernte Vorhaltezeit beim Aufheizen
     float readyBandK = 0.5f;      // "Bereit" bis zu dieser Abweichung vom Sollwert
 

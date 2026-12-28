@@ -71,7 +71,7 @@ Die Datei enthält die alte Firmware mit allen Einstellungen und dem WLAN-Passwo
 
 **Autotune:** Die Silvia E schaltet sich nach 30 Minuten selbst ab, deshalb in dieser Reihenfolge:
 
-1. Aufheizen, bis „Bereit“ angezeigt wird, dann noch etwa 10 Minuten durchwärmen lassen.
+1. Aufheizen, bis „Bereit“ angezeigt wird, nach einem Kaltstart rund 21 Minuten. Nicht länger als 5 Minuten weiter warten, sonst schaltet die Maschine sich vorher ab.
 2. Am Schalter aus- und nach 10 Sekunden wieder einschalten.
 3. Im Webinterface das Heizen einschalten und unter *Einstellungen → Regelung* sofort Autotune starten. Das dauert etwa 15 Minuten, solange kein Wasser beziehen.
 
@@ -100,7 +100,11 @@ Netzstecker ziehen, USB anschließen und die Sicherung zurückspielen:
 
 Die Lampe hängt fest an der Heizung. Das Blinken nutzt deshalb nur die Leistung, die zum Warmhalten ohnehin nötig ist.
 
-„Bereit“ heißt: Boiler **und** Brühgruppe sind warm. Der Boiler braucht nur wenige Minuten, die schwere Gruppe nach der Simulation etwa eine Viertelstunde. Die Gruppe hat keinen Sensor, ihre Temperatur ist berechnet. Unter *Einstellungen → Aufheizen* lässt sich das an die eigene Maschine anpassen, ebenso die Toleranz für „Bereit“ (Standard ±0,5 °C).
+„Bereit“ heißt: Boiler **und** Brühgruppe sind warm. Der Boiler braucht nur wenige Minuten, die schwere Gruppe deutlich länger. Sie hat keinen Sensor, ihre Temperatur ist berechnet. Die Toleranz des Boilers für „Bereit“ steht unter *Einstellungen → Aufheizen* (Standard ±0,5 °C).
+
+Damit die Gruppe so schnell wie möglich warm wird, heizt die Maschine den Boiler vorübergehend bis 115 °C und schaltet dann rechtzeitig ab, sodass Boiler und Gruppe gleichzeitig fertig sind. Kalt dauert das nach der Simulation etwa 21 Minuten, bei gleichbleibender Brühtemperatur wären es über 35. War die Maschine noch warm, heizt sie entsprechend kürzer oder gar nicht darüber.
+
+**Solange der Boiler zu heiß ist, startet der Brühschalter nur ein Spülen und keinen Bezug.** Auch aus dem Heißwasserhahn kommt dann Dampf, wie nach dem Schäumen.
 
 Boiler- und Gruppentemperatur werden im Betrieb höchstens einmal pro Minute gespeichert. Nach dem Einschalten rechnet die Maschine aus der Abkühlung des Boilers zurück, wie warm die Gruppe noch ist. Nach einer kurzen Pause ist sie deshalb viel schneller „Bereit“.
 

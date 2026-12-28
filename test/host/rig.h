@@ -16,7 +16,7 @@ using namespace silvia;
 inline Settings testSettings() {
     Settings s;
     s.pid = {6.2f, 52, 11.5f};
-    s.plant = {false, 0.0045f, 8, 0.0005f, 22};
+    s.plant = {false, 0.0045f, 8, 0.00025f, 22};
     s.coastS = 10;
     s.hw.confirmed = true;
     s.scale.enabled = false;

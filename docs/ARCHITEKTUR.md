@@ -38,10 +38,38 @@ Sicherheitsthermostat (165 °C) und Dampfthermostat (140 °C) bleiben in Reihe z
 1. Aufheizen: volle Leistung, bis `T + dT/dt * coastS` den Sollwert erreicht, dann Übergabe an den PID mit vorbelegter Halteleistung. `coastS` wird aus dem Überschwingen jedes Kaltstarts nachgelernt.
 2. Halten: PID mit Sollwert-Gewichtung, gefilterter D-Anteil auf dem Messwert, Anti-Windup, Vorsteuerung aus dem Streckenmodell.
 3. Bezug: Leistungsvorsteuerung `brewBoostPct`, I-Anteil eingefroren.
-4. Durchwärmen: Die Brühgruppe hat keinen Sensor. `groupC` ist ein Modellwert (PT1 zur Boilertemperatur) und wird überall als Schätzung bezeichnet.
+4. Durchwärmen: siehe unten. Die Brühgruppe hat keinen Sensor. `groupC` ist ein Modellwert und wird überall als Schätzung bezeichnet.
 5. Autotune: drei kurze Heizimpulse, dazwischen Abkühlen. Der Abstand der Abkühlgeraden vor und nach einem Impuls ergibt die Verstärkung, ihre Steigung die Verluste, der zeitliche Schwerpunkt des Anstiegs die Verzögerung, daraus PID nach SIMC. Dauert etwa 10 bis 15 min.
    - Gemessen wird erst, wenn der Sensor beruhigt ist. An der echten Maschine liegt die Verzögerung bei rund 30 s.
    - Die Silvia E schaltet 30 min nach dem Einschalten ab. War der Boiler beim Einschalten schon fast auf Brühtemperatur (`Thermal::startedWarm`), startet Autotune darum sofort, ohne auf die geschätzte Gruppe zu warten.
+
+### Durchwärmen
+
+Ziel ist die kürzeste Zeit, nach der Boiler **und** Gruppe auf Temperatur sind (`components/core/warmup.cpp`). Die Heizung hat genug Leistung, es bremst der Wärmeübergang vom Boiler in die Gruppe. Zeitoptimal ist darum:
+
+1. `Charge`: volle Leistung bis höchstens 115 °C (`kWarmupMaxC`), dort halten.
+2. `Release`: Heizung aus. Der Boiler gibt seinen Überschuss an die Gruppe ab und kühlt dabei auf Brühtemperatur.
+3. `Hold`: normale Regelung.
+
+In jedem Schritt rechnet die Firmware voraus, wie warm die Gruppe wäre, wenn sie jetzt losließe. Sobald das reicht, lässt sie los. Ist nur wenig zu tun, passiert das schon vor dem Deckel. Höher als 115 °C bringt kaum noch etwas (in der Simulation 120 °C: eine halbe Minute).
+
+- Die Gruppe gilt als warm, wenn ihr höchstens 2 K (`kGroupReadyK`) bis zu ihrer Ruhetemperatur fehlen. Diese liegt unter der Boilertemperatur, weil die Gruppe Wärme abstrahlt.
+- Ist die Gruppentemperatur unbekannt (warmer Boiler ohne gemerkten Stand), wird nicht überheizt.
+- Ist der Boiler mehr als 8 K zu heiß, startet der Brühschalter nur ein Spülen, ein Taster eines von höchstens 10 s. Rückspülen startet dann nicht und überheizt auch selbst nie.
+- Wird beim Durchwärmen Wasser entnommen und reicht der Überschuss nicht mehr, wird nachgeladen.
+- Im Betrieb wird erst wieder überheizt, wenn der Gruppe mehr als 6 K fehlen.
+
+Die festen Werte in `components/core/group.cpp`:
+
+| Wert | Größe | Herkunft |
+|---|---|---|
+| Zeitkonstante | 10 min | Zwei Messreihen mit Fühler an der Gruppe älterer Silvias aus Foren (coffeesnobs.com.au 25366: 74,7 °C nach 16 min, 87,5 °C nach 35 min; kaffee-netz.de 57721), nur als Suchauszug gelesen. Sie ergeben 9,5 bis 10,5 min, am fernsten Punkt 12 bis 14 min. Eine Abschätzung aus Bauteilgewichten käme nur auf etwa 5 min. |
+| Abstand zum Boiler in Ruhe | 17 % von (Boiler − Raum) | dieselben Quellen, 0,11 bis 0,25 |
+| Wärmekapazität gegen Boiler | 0,6 | aus dem angepassten Modell |
+
+An der Gruppe dieser Silvia E ist noch nichts gemessen. Das Testmodell `realSilvia()` trifft das Autotune vom 23.12.2026 und mit der damaligen Regelung auch den Kaltstart vom 24.12.2026 (Spitze und Zeit). Über die Gruppe sagen beide wenig aus. Liegt ihre Wärmekapazität 20 bis 40 % niedriger oder 25 % höher, ist sie bei „Bereit“ im Test 2 bis 4 K zu warm oder 6 K zu kalt.
+
+Nachmessen: Kaltstart mit einem Fühler an der Gruppe, Werte nach etwa 10, 20, 35 und 60 min.
 
 ## Waage
 
@@ -117,7 +145,7 @@ Befehle: `on`, `off`, `steam_on`, `steam_off`, `backflush_start`, `backflush_sto
 
 ```json
 {"state":"ready","fault":"none","phase":"idle","temp":93.1,"raw":93.1,"set":93.0,"brewSet":93.0,
- "group":88.4,"power":8.5,"p":0.1,"i":7.9,"d":0.0,"ff":8.0,"on":true,"ready":true,"eta":-1,
+ "group":80.5,"power":8.5,"p":0.1,"i":7.9,"d":0.0,"ff":8.0,"on":true,"ready":true,"eta":-1,
  "shot":0,"scale":"connected","weight":0.0,"shotWeight":0.0,"flow":0.0,"standby":2050,"tuneCycle":0,"tuneCycles":0,"tuneError":0,"backflushCycle":0,"bean":"Meine Bohne","shotSeq":4,"rev":17,"storageOk":true}
 ```
 
@@ -138,7 +166,7 @@ Befehle: `on`, `off`, `steam_on`, `steam_off`, `backflush_start`, `backflush_sto
  "beans":[{"name":"Meine Bohne","species":0,"roast":1,"temp":0,"effectiveTemp":93,"preinfuse":0,"pause":0,"target":0,"targetWeight":0,"dose":18,"goal":0,"effectiveGoal":28,"grind":0}],
  "activeBean":0,"pid":{"kp":6,"ti":280,"td":20},
  "plant":{"valid":true,"gain":0.00419,"delay":38.7,"loss":0.000237,"ambient":22},
- "sensorOffset":0,"steamTemp":120,"brewBoost":45,"warmupBoost":0,"groupTau":6,"coast":30,"readyBand":0.5,
+ "sensorOffset":0,"steamTemp":120,"brewBoost":45,"coast":30,"readyBand":0.5,
  "lamp":2,"powerOn":0,"standbyEnabled":true,"standbyMin":35,
  "scale":{"enabled":true,"autoTare":true,"timer":true,"lag":1.2,"learnLag":true,"name":"","address":""},
  "grinder":{"step":1,"finerIsLower":true,"slope":0,"trust":0,"since":0,"effect":0.06},
@@ -148,7 +176,7 @@ Befehle: `on`, `off`, `steam_on`, `steam_off`, `backflush_start`, `backflush_sto
 
 `effectiveTemp`, `effectiveGoal`, `grinder.effect`, `limits`, `scale.name` und `scale.address` sind nur lesbar.
 
-`goal` 0 heißt berechnet, `grind` 0 heißt nicht eingetragen. `scale.drip` aus alten Sicherungen wird angenommen und übergangen.
+`goal` 0 heißt berechnet, `grind` 0 heißt nicht eingetragen. `scale.drip`, `warmupBoost` und `groupTau` aus alten Sicherungen werden angenommen und übergangen.
 
 Weicht `hw` im `POST` vom gespeicherten Stand ab, gehören Speichern und Neustart untrennbar zusammen:
 

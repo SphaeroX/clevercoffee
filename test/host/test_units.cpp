@@ -28,7 +28,7 @@ TEST(sanitizeRepairsEveryNumber) {
         Settings s;
         float* fields[] = {&s.pid.kp,       &s.pid.ti,       &s.pid.td,       &s.plant.gain,     &s.plant.delay,
                            &s.plant.loss,   &s.plant.ambient, &s.sensorOffsetC, &s.steamTempC,     &s.brewBoostPct,
-                           &s.warmupBoostC, &s.groupTauMin,  &s.coastS,       &s.readyBandK,   &s.standbyMin,     &s.scale.lagS,
+                           &s.coastS,       &s.readyBandK,   &s.standbyMin,     &s.scale.lagS,
                            &s.grinder.step, &s.beans[0].doseG, &s.beans[0].goalS, &s.beans[0].grind,
                            &s.backflushFillS, &s.backflushFlushS, &s.beans[0].tempC, &s.beans[0].preinfuseS,
                            &s.beans[0].pauseS, &s.beans[0].targetS, &s.beans[0].targetG};
@@ -129,9 +129,9 @@ TEST(estimatorFollowsRampWithoutLag) {
 
 TEST(holdPowerCoversLossAndColdGroup) {
     const PlantModel plant{false, 0.0045f, 8, 0.0005f, 22};
-    CHECK_NEAR(holdPower(plant, 93, 0, 6), 7.9, 0.1);
-    CHECK(holdPower(plant, 93, 60, 6) > 15);
-    CHECK(holdPower(plant, 10, 0, 6) == 0);
+    CHECK_NEAR(holdPower(plant, 93, 0), 7.9, 0.1);
+    CHECK(holdPower(plant, 93, 60) > 15);
+    CHECK(holdPower(plant, 10, 0) == 0);
 }
 
 TEST(switchNeedsStableOffAfterBoot) {

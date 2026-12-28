@@ -21,6 +21,10 @@
 - [ ] Dampf: Beim Schäumen heizt die Firmware jetzt sofort voll nach (vorher nur etwa 10 %). Geflasht, beim
       nächsten Milchschaum prüfen
 
+- [ ] Neues Aufheizen flashen und prüfen: Der Boiler läuft beim Kaltstart bis 115 °C, „Bereit“ nach etwa 21 min.
+      Ist der erste Kaffee so gut wie der dritte? Am besten einmal die Gruppe mit einem Fühler messen
+      (nach 10, 20, 35 und 60 min), die Zeitkonstante von 10 min stammt von anderen Silvias
+
 - [ ] Nachtropfzeit (vorher 38,5 bis 38,9 g bei Ziel 38 g): Die Maschine stoppt jetzt nach Fluss statt nach festen
       Gramm. Geflasht am 25.12.2026, an den nächsten Bezügen prüfen
 - [ ] Mühle eintragen (kleinster Schritt, Richtung) und bei jeder Bohne den Mahlgrad

@@ -44,7 +44,7 @@ function defaultSettings() {
     activeBean: 0,
     pid: { kp: 6, ti: 280, td: 20 },
     plant: { valid: false, gain: 0.0045, delay: 8, loss: 0.0005, ambient: 22 },
-    sensorOffset: 0, steamTemp: 120, brewBoost: 45, warmupBoost: 0, groupTau: 6, coast: 30, readyBand: 0.5,
+    sensorOffset: 0, steamTemp: 120, brewBoost: 45, coast: 30, readyBand: 0.5,
     lamp: 2, powerOn: 0, standbyEnabled: true, standbyMin: 35,
     scale: { enabled: true, autoTare: true, timer: true, lag: 1.2, learnLag: true, name: 'BOOKOO_SC 123456', address: 'c4:be:84:00:11:22' },
     grinder: { step: 0.5, finerIsLower: true, slope: 0, trust: 0, since: 0 },
@@ -99,7 +99,11 @@ function advise(b) {
   const steps = Math.round(missing / 0.06);
   return { hint: missing > 0 ? 'finer' : 'coarser', seconds: round(seconds), grind: b.grind ? round(b.grind - steps * settings.grinder.step, 2) : 0, shots: 1 };
 }
-const setpoint = () => sim.state === 'steam' ? settings.steamTemp : sim.on ? effective(bean()) + (sim.state === 'heating' || sim.state === 'soaking' ? settings.warmupBoost : 0) : 0;
+// Vereinfacht: überheizen, bis der Gruppe noch 8 K fehlen (die Firmware rechnet das voraus).
+const groupRest = () => effective(bean()) - 0.17 * (effective(bean()) - 22);
+const charging = () => ['heating', 'soaking'].includes(sim.state) && sim.group < groupRest() - 8;
+const setpoint = () => sim.state === 'steam' ? settings.steamTemp : sim.on ? charging() ? 115 : effective(bean()) : 0;
+const tooHot = () => sim.temp > effective(bean()) + 8;
 const busy = () => ['brewing', 'flushing', 'backflush', 'autotune'].includes(sim.state);
 
 function enter(state) {
@@ -110,7 +114,7 @@ function enter(state) {
 
 function resume() {
   const set = effective(bean());
-  enter(sim.temp > set + 3 ? 'cooldown' : sim.temp < set - 3 ? 'heating' : sim.group < set - 8 ? 'soaking' : 'ready');
+  enter(sim.temp > set + 3 ? 'cooldown' : sim.temp < set - 3 ? 'heating' : sim.group < groupRest() - 2 ? 'soaking' : 'ready');
 }
 
 function powerOff() {
@@ -152,7 +156,7 @@ function setBrewSwitch(on) {
   sim.idleS = 0;
   if (on && sim.state === 'standby') { sim.on = true; resume(); }
   if (on && ['heating', 'soaking', 'ready'].includes(sim.state)) startShot();
-  else if (on && sim.state === 'cooldown') enter('flushing');
+  else if (on && (sim.state === 'cooldown' || (['heating', 'soaking', 'ready'].includes(sim.state) && tooHot()))) enter('flushing');
   else if (on && sim.state === 'backflush' && sim.backflushCycle === 0) { sim.backflushCycle = 1; sim.phaseS = 0; }
   else if (!on && sim.state === 'brewing') endShot();
   else if (!on && sim.state === 'flushing') resume();
@@ -177,12 +181,13 @@ function command(cmd) {
     case 'backflush_start':
       if (!['heating', 'soaking', 'ready'].includes(s)) return no('Rückspülen geht nur, wenn die Maschine an ist und gerade nichts läuft.');
       if (sim.brewSwitch) return no('Zuerst den Brühschalter ausschalten.');
+      if (tooHot()) return no('Der Boiler ist zum Durchwärmen gerade zu heiß, bitte warten, bis er abgekühlt ist.');
       sim.backflushCycle = 0;
       enter('backflush');
       return null;
     case 'backflush_stop': if (s === 'backflush') resume(); return null;
     case 'autotune_start':
-      if (!['soaking', 'ready'].includes(s) || sim.temp * 0.96 - sim.group > 10) return no('Autotune geht erst, wenn die Maschine durchgewärmt ist und der Boiler auf Brühtemperatur steht.');
+      if (!['soaking', 'ready'].includes(s) || groupRest() - sim.group > 5) return no('Autotune geht erst, wenn die Maschine durchgewärmt ist und der Boiler auf Brühtemperatur steht.');
       Object.assign(sim, { tuneCycle: 0, tuneError: 0, tuneHeat: true });
       enter('autotune');
       return null;
@@ -270,10 +275,10 @@ function step() {
   sim.temp += DT * (0.0045 * (sim.stuck && sim.temp < 140 ? 100 : delayed) - 0.0005 * (sim.temp - 22) - (pumping ? 0.0021 * (sim.temp - 22) : 0));
   sim.rate += (((sim.temp - sim.prevTemp) / DT) - sim.rate) * 0.1;
   sim.prevTemp = sim.temp;
-  sim.group += DT * (sim.temp * 0.96 - sim.group) / (settings.groupTau * 60);
+  sim.group += DT * (sim.temp - 0.17 * (sim.temp - 22) - sim.group) / 600;
 
-  if (sim.state === 'heating' && sim.temp > set - 0.8) enter(sim.group < set - 8 ? 'soaking' : 'ready');
-  if (sim.state === 'soaking' && sim.group > set - 8) enter('ready');
+  if (sim.state === 'heating' && sim.temp > set - 0.8) enter('soaking');
+  if (sim.state === 'soaking' && sim.group > groupRest() - 2 && sim.temp < set + 0.8) enter('ready');
   if (sim.state === 'cooldown' && sim.temp < effective(bean()) + 1) resume();
 
   if (sim.state === 'brewing') {
@@ -344,7 +349,7 @@ function prefill() {
 }
 
 const TEMPS = {
-  unconfigured: [22, 22], standby: [48, 40], heating: [61.4, 41], soaking: [93.2, 71], ready: [93, 87], brewing: [91.8, 88],
+  unconfigured: [22, 22], standby: [48, 40], heating: [61.4, 41], soaking: [93.2, 71], ready: [93, 80], brewing: [91.8, 88],
   flushing: [101, 90], steam: [112, 92], cooldown: [109, 93], backflush: [92.6, 87], autotune: [93.4, 87], fault: [71, 60],
 };
 
@@ -387,7 +392,7 @@ function stateJson() {
   const brewSet = effective(bean());
   const invalid = sim.fault === 'sensor' || !sim.sensorOk;
   const eta = sim.state === 'heating' ? Math.max(5, Math.round((set - sim.temp) / 0.4 + 90))
-    : sim.state === 'soaking' ? Math.max(5, Math.round((set - 8 - sim.group) * 25))
+    : sim.state === 'soaking' ? Math.max(5, Math.round((groupRest() - 2 - sim.group) * 25))
     : sim.state === 'steam' && sim.temp < set - 4 ? Math.round((set - sim.temp) / 0.4) : -1;
   return {
     state: sim.state, fault: sim.fault,
@@ -413,7 +418,7 @@ const settingsJson = () => ({
 
 const RANGES = {
   'pid.kp': [0.5, 60], 'pid.ti': [5, 1000], 'pid.td': [0, 60], sensorOffset: [0, 20], steamTemp: [110, 135], brewBoost: [0, 100],
-  warmupBoost: [0, 8], groupTau: [1, 30], coast: [2, 40], readyBand: [0.2, 2], lamp: [0, 2], powerOn: [0, 2], standbyMin: [1, 240], 'scale.lag': [0, 4], 'grinder.step': [0.01, 10],
+  coast: [2, 40], readyBand: [0.2, 2], lamp: [0, 2], powerOn: [0, 2], standbyMin: [1, 240], 'scale.lag': [0, 4], 'grinder.step': [0.01, 10],
   'backflush.cycles': [1, 20], 'backflush.fill': [2, 15], 'backflush.flush': [3, 30], 'hw.sensor': [0, 1],
 };
 
@@ -422,7 +427,7 @@ function merge(target, patch, path = '') {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Ungültige Anfrage.');
   for (const [key, value] of Object.entries(patch)) {
     const full = path + key;
-    if (['scale.drip', 'grinder.effect'].includes(full)) continue;
+    if (['scale.drip', 'grinder.effect', 'warmupBoost', 'groupTau'].includes(full)) continue;
     if (!(key in target)) throw new Error(`Unbekannte Einstellung „${full}“.`);
     if (['scale.name', 'scale.address', 'limits'].includes(full)) continue;
     if (full === 'beans') { target.beans = value.map(checkBean); continue; }

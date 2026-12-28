@@ -11,10 +11,10 @@
 struct PlantParams {
     double heaterW = 1100;
     double boilerJK = 2300;
-    double boilerLossWK = 0.35;
-    double groupJK = 1300;
-    double groupCouplingWK = 3.0;
-    double groupLossWK = 0.4;
+    double boilerLossWK = 0.25;
+    double groupJK = 1750;
+    double groupCouplingWK = 2.4;
+    double groupLossWK = 0.5;
     double lagS = 6;
     double deadS = 2.4;
     double noiseK = 0.05;
@@ -50,11 +50,12 @@ inline std::vector<PlantParams> plantVariants() {
     return list;
 }
 
-/// Die echte Maschine, angepasst an das Aufheizen vom 23.12.2026: Der Sensor am Boiler ist viel traeger.
+/// Die echte Maschine. Trifft zugleich das Autotune vom 23.12.2026 und den Kaltstart vom 24.12.2026 (in 3:42 min
+/// von 20 auf 94 Grad). Der Sensor am Boiler ist viel traeger. Bruehgruppe: siehe docs/ARCHITEKTUR.md.
 inline PlantParams realSilvia() {
     PlantParams p;
-    p.boilerJK = 2115;
-    p.lagS = 22;
+    p.boilerJK = 2325;
+    p.lagS = 24;
     p.deadS = 10;
     p.name = "echte Silvia E";
     return p;

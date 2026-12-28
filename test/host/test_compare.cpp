@@ -13,7 +13,7 @@ constexpr double kShotS = 30;
 
 struct Result {
     double settleS = 0;    // danach bleibt der Sensor in +-0,5 K
-    double overshootK = 0;
+    double overshootK = 0; // ueber dem hoechsten Sollwert, die neue Regelung ueberheizt zum Durchwaermen mit Absicht
     double rippleK = 0;    // groesste Abweichung im Beharrungszustand
     double dipK = 0;       // tiefste Boilertemperatur im Bezug (wahrer Wert)
     double recoverS = 0;   // ab Bezugsende, danach bleibt der Sensor in +-0,5 K
@@ -22,20 +22,23 @@ struct Result {
 
 /// step(brewing, brewS) rechnet 200 ms und liefert {Sensorwert, wahrer Boiler}.
 struct Sample {
-    double sensorC, boilerC;
+    double sensorC, boilerC, setC;
 };
 Result measure(const std::function<Sample(bool, double)>& step) {
     constexpr double dt = 0.2;
     Result r;
     double t = 0;
-    for (; t < 1500; t += dt) {
-        const double e = step(false, 0).sensorC - kSet;
-        r.overshootK = std::max(r.overshootK, e);
+    double highest = kSet;
+    for (; t < 1800; t += dt) {
+        const Sample now = step(false, 0);
+        const double e = now.sensorC - kSet;
+        highest = std::max(highest, now.setC);
+        r.overshootK = std::max(r.overshootK, now.sensorC - highest);
         if (std::fabs(e) > 0.5) {
             r.settleS = t;
         }
     }
-    for (; t < 2700; t += dt) {
+    for (; t < 3000; t += dt) {
         r.rippleK = std::max(r.rippleK, std::fabs(step(false, 0).sensorC - kSet));
     }
     const double before = step(false, 0).boilerC;
@@ -73,7 +76,7 @@ Result runOld(const PlantParams& params) {
             on += ctl.tick();
         }
         plant.step(0.2, on / 20.0, brewing ? 2 : 0, brewing, 0);
-        return Sample{judge.add(raw), plant.boilerC};
+        return Sample{judge.add(raw), plant.boilerC, kSet};
     });
 }
 
@@ -84,7 +87,7 @@ Result runNew(const PlantParams& params, const Settings& settings) {
     const Result r = measure([&](bool brewing, double) {
         rig.brewSwitch = brewing;
         rig.step();
-        return Sample{rig.st().tempC, rig.plant.boilerC};
+        return Sample{rig.st().tempC, rig.plant.boilerC, rig.st().setC};
     });
     CHECK(rig.st().fault == Fault::None);
     CHECK(rig.shots == 1);

@@ -208,7 +208,7 @@ void draw(Canvas& canvas, const Status& s) {
     } else if (const wifi::Info net = wifi::info(); !s.on && !net.ip.empty()) {
         std::snprintf(line, sizeof line, "%s", net.accessPoint ? "WLAN Silvia-Setup" : net.ip.c_str());
     } else {
-        std::snprintf(line, sizeof line, "Soll %.1f°C", static_cast<double>(s.on ? s.setC : s.brewSetC));
+        std::snprintf(line, sizeof line, "Soll %.1f°C", static_cast<double>(s.state == State::Steam ? s.setC : s.brewSetC));
     }
     canvas.centered(56, line);
 }

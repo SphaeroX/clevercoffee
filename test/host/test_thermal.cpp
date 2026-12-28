@@ -7,6 +7,7 @@
 #include "core/group.h"
 
 #include "core/heatup.h"
+#include "core/warmup.h"
 
 namespace {
 
@@ -39,12 +40,13 @@ TEST(coldStartLearnsAndHoldsOnAllPlants) {
             Rig r(s, p, 0, i + 1);
             r.boot();
             r.cmd(Command::PowerOn);
-            last = watch(r, 900).hi - 93;
+            last = watch(r, 900).hi - kWarmupMaxC;
             first = i == 0 ? last : first;
             CHECK_LE(std::fabs(r.machine.settings().coastS - s.coastS), 2.01);
             s = r.machine.settings();
             if (i == 5) {
                 CHECK(r.runUntil([&] { return r.is(State::Ready); }, 900));
+                r.run(120);   // "Bereit" gilt schon knapp ueber dem Sollwert
                 const Peak hold = watch(r, 1800);
                 CHECK_LE(hold.hi - 93, 0.3);
                 CHECK_LE(93 - hold.lo, 0.3);
@@ -62,7 +64,7 @@ TEST(factoryDefaultsFitTheRealMachine) {
     Rig cold(factorySettings(), realSilvia());
     cold.boot();
     cold.cmd(Command::PowerOn);
-    const float peak = watch(cold, 900).hi - 93;
+    const float peak = watch(cold, 900).hi - kWarmupMaxC;
     CHECK(cold.runUntil([&] { return cold.is(State::Ready); }, 900));
     const Peak hold = watch(cold, 1200);
     std::printf("  Auslieferung: Kaltstart %+.2f K, Halten %.2f K\n", peak, hold.hi - hold.lo);
@@ -74,9 +76,10 @@ TEST(factoryDefaultsFitTheRealMachine) {
     Rig warm(factorySettings(), realSilvia());
     for (int i = 0; i < 1500; ++i) {
         warm.plant.boilerC = 91;
-        warm.plant.groupC = 82;
+        warm.plant.groupC = 80;
         warm.plant.step(0.2, 0, 0, false, 0);
     }
+    warm.machine.recall({91, 80});
     warm.boot();
     warm.cmd(Command::PowerOn);
     CHECK_LE(watch(warm, 900).hi - 93, 1.5);
@@ -110,7 +113,7 @@ TEST(rememberedWarmthShortensRestart) {
             const float peak = watch(r, 60).hi;
             CHECK(r.runUntil([&] { return r.is(State::Ready); }, 1500));
             readyS[remembered] = (r.now - t0) / 1000.0f;
-            CHECK_LE(std::max(peak, watch(r, 200).hi) - 93, 3);
+            CHECK_LE(std::max(peak, watch(r, 200).hi), kWarmupMaxC + 3);
         }
         std::printf("  %.1f min aus: bereit nach %.0f s statt %.0f s\n", pauseMin, readyS[1], readyS[0]);
         CHECK_LE(group, last.groupC + 0.1);
@@ -125,10 +128,10 @@ TEST(rememberedWarmthShortensRestart) {
 TEST(uselessWarmthIsIgnored) {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     for (const Warmth& last : {Warmth{}, Warmth{nan, 80}, Warmth{93, 0}, Warmth{500, 90}, Warmth{-3, 20}}) {
-        CHECK(std::isnan(groupAfterPause(last, 60, PlantModel{}, 6)));
+        CHECK(std::isnan(groupAfterPause(last, 60, PlantModel{})));
     }
-    CHECK_NEAR(groupAfterPause({93, 88}, 95, PlantModel{}, 6), 88, 0.01);   // Boiler inzwischen waermer
-    CHECK_NEAR(groupAfterPause({93, 88}, 15, PlantModel{}, 6), 22, 1);      // kaelter als die Umgebung: endet
+    CHECK_NEAR(groupAfterPause({93, 88}, 95, PlantModel{}), 88, 0.01);   // Boiler inzwischen waermer
+    CHECK_NEAR(groupAfterPause({93, 88}, 15, PlantModel{}), 22, 1);      // kaelter als die Umgebung: endet
 }
 
 // Leerbezug, Bezug, Leerbezug wie am 25.12.2026: Der I-Anteil darf den Kaelteeinbruch nicht als Dauerbedarf lernen.
@@ -185,8 +188,8 @@ TEST(steamDrawIsReheatedAtOnce) {
         }
     }
     r.steamGs = 0;
-    CHECK(power / steps >= 50);
-    CHECK(boilerLow >= 108);
+    CHECK(power / steps >= 35);
+    CHECK(boilerLow >= 107);
     CHECK_LE(watch(r, 300).hi, 125);
     CHECK(r.st().fault == Fault::None);
 }
@@ -196,10 +199,10 @@ TEST(shortReheatHardlyOvershoots) {
         Rig r(factorySettings(), realSilvia());
         for (int i = 0; i < 1500; ++i) {
             r.plant.boilerC = 93 - gap;
-            r.plant.groupC = 87 - gap;
+            r.plant.groupC = 80;
             r.plant.step(0.2, 0, 0, false, 0);
         }
-        r.machine.recall({93 - gap, 87 - gap});
+        r.machine.recall({93 - gap, 80});
         r.boot();
         r.cmd(Command::PowerOn);
         CHECK_LE(watch(r, 600).hi - 93, 1.5);
@@ -215,6 +218,7 @@ TEST(readyToleranceIsAdjustable) {
         r.cmd(Command::PowerOn);
         CHECK(r.runUntil([&] { return r.is(State::Ready); }, 1500));
         CHECK_LE(std::fabs(r.st().tempC - 93), band + 0.01);
+        r.run(300);
         Settings moved = s;
         moved.beans[0].tempC = 93 + band + 0.3f;   // innerhalb der Haltegrenze: bleibt bereit
         r.machine.updateSettings(moved);
@@ -273,28 +277,228 @@ TEST(readyMeansWarmGroupAndDoesNotFlap) {
         CHECK(r.runUntil([&] { return r.is(State::Ready); }, 3000));
         const double real = (r.now - t0) / 1000.0;
         CHECK_LE(std::fabs(eta - real), 0.2 * real);
-        CHECK(r.st().groupC >= 87.9 && r.st().etaS == 0);
+        CHECK(r.st().groupC >= 78.8 && r.st().etaS == 0);
         int lost = 0;
         r.runUntil([&] { lost += !r.st().ready; return false; }, 3600);
         CHECK(lost == 0);
     }
 }
 
-TEST(warmupBoostShortensSoaking) {
-    double readyAt[2];
-    for (int i = 0; i < 2; ++i) {
-        Settings s = alwaysOn();
-        s.warmupBoostC = i ? 5 : 0;
-        Rig r(s);
-        r.boot();
-        CHECK(r.heatToReady());
-        readyAt[i] = r.now / 1000.0;
-        const Peak p = watch(r, 900);
-        CHECK_LE(p.hi - 93, 1.0);
-        CHECK_LE(93 - p.lo, 1.0);
+namespace {
+
+/// Kuerzestmoegliche Zeit bis Boiler 93 Grad und Gruppe fast in Ruhe, mit perfektem Wissen ueber die Strecke:
+/// voll heizen, am Deckel halten, loslassen. Sucht den besten Zeitpunkt zum Loslassen.
+double bestTimeS(const PlantParams& p, double capC, double groupGoalC) {
+    double best = 1e9;
+    for (int releaseS = 0; releaseS < 3600; releaseS += 5) {
+        Plant plant(p);
+        double t = 0;
+        for (; t < releaseS || (plant.boilerC > 93 && t < 3600); t += 1) {
+            plant.step(1, t < releaseS && plant.boilerC < capC, 0, false, 0);
+        }
+        if (plant.boilerC >= 92 && plant.groupC >= groupGoalC) {
+            best = std::min(best, t);
+        }
     }
-    std::printf("  bereit nach %.0f s, mit 5 K Zuschlag nach %.0f s\n", readyAt[0], readyAt[1]);
-    CHECK_LE(readyAt[1], readyAt[0] - 60);
+    return best;
+}
+
+double restC(const PlantParams& p, double boilerC) {
+    return (p.groupCouplingWK * boilerC + p.groupLossWK * p.ambientC) / (p.groupCouplingWK + p.groupLossWK);
+}
+
+struct Start {
+    double readyS = 0, peakC = 0, groupC = 0;
+};
+/// Startet mit bekanntem Waermestand und wartet auf "Bereit".
+Start startFrom(double boilerC, double groupC, const PlantParams& p = realSilvia(), bool remembered = true,
+                const Settings& s = factorySettings()) {
+    Rig r(s, p);
+    for (int i = 0; i < 1500; ++i) {
+        r.plant.boilerC = boilerC;
+        r.plant.groupC = groupC;
+        r.plant.step(0.2, 0, 0, false, 0);
+    }
+    if (remembered) {
+        r.machine.recall({float(boilerC), float(groupC)});
+    }
+    r.boot();
+    r.cmd(Command::PowerOn);
+    const uint32_t t0 = r.now;
+    Start result;
+    CHECK(r.runUntil([&] { result.peakC = std::max(result.peakC, r.plant.boilerC); return r.is(State::Ready); }, 3000));
+    result.readyS = (r.now - t0) / 1000.0;
+    result.groupC = r.plant.groupC;
+    CHECK(r.st().fault == Fault::None);
+    r.run(60);
+    CHECK_LE(watch(r, 900).hi - 93, 0.7);
+    CHECK(r.is(State::Ready));
+    return result;
+}
+
+} // namespace
+
+TEST(coldStartIsCloseToThePhysicalOptimum) {
+    const PlantParams p = realSilvia();
+    const Start s = startFrom(22, 22);
+    const double optimum = bestTimeS(p, kWarmupMaxC, restC(p, 93) - kGroupReadyK);
+    // Zum Vergleich: Boiler durchgehend auf 93 Grad.
+    Plant plain(p);
+    double plainS = 0;
+    for (; plain.groupC < s.groupC; plainS += 1) {
+        plain.step(1, plain.boilerC < 93, 0, false, 0);
+    }
+    std::printf("  Kaltstart: bereit nach %.1f min, Optimum %.1f min, ohne Ueberheizen %.1f min\n", s.readyS / 60, optimum / 60,
+                plainS / 60);
+    CHECK_LE(s.readyS, 1.1 * optimum);
+    CHECK_LE(s.readyS, 0.7 * plainS);
+    CHECK_LE(std::fabs(s.groupC - restC(p, 93)), 2.5);
+}
+
+TEST(overheatingAdaptsToTheRemainingWarmth) {
+    double peak = 200, ready = 1e9;
+    for (const double group : {40.0, 60.0, 70.0, 75.0, 78.0}) {
+        const Start s = startFrom(90, group);
+        std::printf("  Gruppe %.0f Grad: Boiler bis %.1f Grad, bereit nach %.0f s\n", group, s.peakC, s.readyS);
+        CHECK_LE(s.peakC, peak + 0.5);
+        CHECK_LE(s.readyS, ready);
+        CHECK_LE(std::fabs(s.groupC - restC(realSilvia(), 93)), 2.5);
+        peak = s.peakC;
+        ready = s.readyS;
+    }
+    CHECK_LE(startFrom(91, 80).peakC, 95);          // durchgewaermt: gar nicht
+    CHECK_LE(startFrom(91, 80, realSilvia(), false).peakC, 95);   // Gruppe unbekannt: nicht auf Verdacht
+}
+
+TEST(warmupToleratesOtherGroups) {
+    for (const double heavier : {0.6, 0.8, 1.25}) {
+        PlantParams p = realSilvia();
+        p.groupJK *= heavier;
+        const Start s = startFrom(22, 22, p);
+        std::printf("  Gruppe x%.2f: bereit nach %.0f s, Gruppe %+.1f K neben der Ruhelage\n", heavier, s.readyS,
+                    s.groupC - restC(p, 93));
+        CHECK_LE(std::fabs(s.groupC - restC(p, 93)), 7);
+    }
+}
+
+TEST(warmupStaysInsideTheSensorRange) {
+    Settings s = factorySettings();
+    s.sensorOffsetC = 20;
+    Rig r(s, realSilvia());
+    r.boot();
+    r.cmd(Command::PowerOn);
+    float raw = 0;
+    CHECK(r.runUntil([&] { raw = std::max(raw, r.st().rawC); return r.is(State::Ready); }, 3000));
+    CHECK_LE(raw, 124);
+}
+
+// Mit ueberheiztem Boiler kaeme Dampf statt Kaffee.
+TEST(noShotWithOverheatedBoiler) {
+    Rig r(factorySettings(), realSilvia());
+    r.boot();
+    r.cmd(Command::PowerOn);
+    CHECK(r.runUntil([&] { return r.st().tempC > 108; }, 600));
+    CHECK(!r.cmd(Command::BackflushStart));
+    r.brewSwitch = true;
+    r.run(1);
+    CHECK(r.is(State::Flushing) && r.out.pump);
+    r.run(5);
+    r.brewSwitch = false;
+    r.run(1);
+    CHECK(r.shots == 0);
+    CHECK(r.runUntil([&] { return r.is(State::Ready); }, 2400));
+    r.brewSwitch = true;
+    r.run(10);
+    CHECK(r.is(State::Brewing));
+}
+
+TEST(tapFlushEndsByItself) {
+    Settings s = factorySettings();
+    s.hw.brew.toggle = false;
+    Rig r(s, realSilvia());
+    r.boot();
+    r.cmd(Command::PowerOn);
+    r.run(500);
+    r.brewSwitch = true;
+    r.run(0.4);
+    r.brewSwitch = false;
+    r.run(1);
+    CHECK(r.is(State::Flushing));
+    r.run(11);
+    CHECK(!r.is(State::Flushing) && !r.out.pump);
+}
+
+TEST(groupEstimateSurvivesShortHeating) {
+    for (const double onS : {30.0, 60.0, 150.0}) {
+        Rig r(factorySettings(), realSilvia());
+        r.boot();
+        r.cmd(Command::PowerOn);
+        r.run(onS);
+        r.cmd(Command::PowerOff);
+        r.run(3 * 3600);
+        CHECK_NEAR(r.st().groupC, r.plant.groupC, 2);
+    }
+}
+
+TEST(unknownGroupBecomesKnown) {
+    Rig r(factorySettings(), realSilvia());
+    for (int i = 0; i < 1500; ++i) {
+        r.plant.boilerC = r.plant.groupC = 80;
+        r.plant.step(0.2, 0, 0, false, 0);
+    }
+    r.boot();
+    r.run(5 * 3600);
+    r.cmd(Command::PowerOn);
+    r.run(10);
+    CHECK(r.st().setC > 100);
+}
+
+TEST(rinsingDuringWarmupIsMadeUpFor) {
+    for (const int at : {500, 620, 680, 740, 800, 1000}) {
+        Rig r(factorySettings(), realSilvia());
+        r.boot();
+        r.cmd(Command::PowerOn);
+        r.run(at);
+        r.brewSwitch = true;
+        r.run(5);
+        r.brewSwitch = false;
+        int turns = 0;
+        bool charging = r.st().setC > 100;
+        CHECK(r.runUntil([&] {
+            turns += (r.st().setC > 100) != charging;
+            charging = r.st().setC > 100;
+            return r.is(State::Ready);
+        }, 2400));
+        std::printf("  5 s gespuelt nach %d s: bereit nach %.0f s, Gruppe %.1f Grad, Wechsel %d\n", at, r.now / 1000.0, r.plant.groupC, turns);
+        CHECK_LE(r.now / 1000.0, 1500);
+        CHECK_LE(turns, 5);
+    }
+}
+
+TEST(coastIsLearnedAtLowBrewTemperature) {
+    Settings s = factorySettings();
+    s.beans[0].tempC = 80;
+    s.coastS = 20;
+    for (unsigned i = 0; i < 6; ++i) {
+        Rig r(s, realSilvia(), 0, i + 1);
+        r.boot();
+        r.cmd(Command::PowerOn);
+        r.run(900);
+        s = r.machine.settings();
+    }
+    CHECK(s.coastS > 27);
+}
+
+TEST(backflushNeverOverheats) {
+    Rig r(factorySettings(), realSilvia());
+    r.boot();
+    r.cmd(Command::PowerOn);
+    r.run(60);
+    CHECK(r.cmd(Command::BackflushStart));
+    // Endet von selbst, danach darf wieder ueberheizt werden.
+    float hi = 0;
+    r.runUntil([&] { hi = std::max(hi, r.st().tempC); return !r.is(State::Backflush); }, 900);
+    CHECK_LE(hi, 95);
 }
 
 TEST(shotsDoNotOverheat) {

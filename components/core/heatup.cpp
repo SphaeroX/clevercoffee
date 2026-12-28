@@ -6,7 +6,7 @@
 namespace silvia {
 
 namespace {
-constexpr float kColdStartK = 40;
+constexpr float kColdStartK = 55;
 constexpr float kCoastMin = 2;
 constexpr float kCoastMax = 40;
 constexpr float kCoastTimeoutS = 45;
@@ -30,21 +30,34 @@ void HeatUp::coast(float tempC, float setC) {
     phase_ = Phase::Coast;
 }
 
+float HeatUp::ahead(const Input& in) const {
+    const float rolling = in.slope * in.coastS;
+    if (phase_ != Phase::Full) {
+        return rolling;
+    }
+    // Bei kurzem Nachheizen zeigt der Sensor die Steigung noch nicht; dann zaehlt die Waerme, die schon
+    // im Boiler steckt, aber noch nicht gemessen ist.
+    const float unseen = 100 * in.gain * std::min(kEarlyGain * heatedS_, in.delayS) - std::max(in.tempC - startC_, 0.0f);
+    return std::max(rolling, unseen);
+}
+
+void HeatUp::cut(const Input& in, float peakC) {
+    phase_ = Phase::Coast;
+    sinceCutS_ = 0;
+    setAtCut_ = peakC;
+    slopeAtCut_ = in.slope;
+    coastAtCut_ = in.coastS;
+    peak_ = in.tempC;
+}
+
 float HeatUp::step(const Input& in) {
     if (phase_ == Phase::Full) {
-        // Bei kurzem Nachheizen zeigt der Sensor die Steigung noch nicht; dann zaehlt die Waerme, die schon
-        // im Boiler steckt, aber noch nicht gemessen ist.
-        const float unseen = 100 * in.gain * std::min(kEarlyGain * heatedS_, in.delayS) - std::max(in.tempC - startC_, 0.0f);
+        const bool reached = in.tempC + ahead(in) >= in.setC;
         heatedS_ += in.dtS;
-        if (in.tempC + std::max(in.slope * in.coastS, unseen) < in.setC) {
+        if (!reached) {
             return 100;
         }
-        phase_ = Phase::Coast;
-        sinceCutS_ = 0;
-        setAtCut_ = in.setC;
-        slopeAtCut_ = in.slope;
-        coastAtCut_ = in.coastS;
-        peak_ = in.tempC;
+        cut(in, in.setC);
     }
 
     sinceCutS_ += in.dtS;

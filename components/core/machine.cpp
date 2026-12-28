@@ -20,6 +20,7 @@ constexpr uint32_t kSteamLimitMs = 20 * 60000;
 constexpr float kMinShotS = 5;
 constexpr float kFlushMaxS = 20;       // laenger ohne Gewicht: eher ein verstopfter Bezug
 constexpr float kFlushMaxG = 1;
+constexpr uint32_t kTapFlushMs = 10000; // Taster bei ueberheiztem Boiler: niemand wartet auf das Ende
 constexpr float kSettleMinS = 3;
 constexpr float kSettleMaxS = 15;       // die letzten Tropfen brauchen lange
 constexpr float kLearnLagMinG = 10;
@@ -27,8 +28,7 @@ constexpr float kLearnLagMinFlow = 0.5f;
 constexpr float kLearnLagEndFlow = 0.3f; // laeuft am Ende der Wartezeit noch mehr, ist das kein Nachtropfen
 constexpr float kChokedG = 0.1f;        // gewogen, aber leer; 0 hiesse ohne Waage
 constexpr float kTuneMaxErrorK = 3;
-constexpr float kTuneMaxGroupGapK = 10;
-constexpr float kCooldownAboveK = 8;
+constexpr float kTuneMaxGroupMissingK = 5;
 constexpr float kStuckClearValidS = 10;
 
 bool changedEnough(float a, float b, float eps) {
@@ -64,6 +64,7 @@ struct Machine::Impl {
     uint32_t pressMs = 0;
     bool pressPending = false;   // Taster gedrueckt, noch nicht als kurz oder lang erkannt
     bool flushByHold = false;
+    uint32_t flushLimitMs = kMaxBrewMs;
     bool startPending = false;   // eingeschaltet, wartet auf den ersten gueltigen Messwert
     bool autoStart = false;      // startPending kommt vom Einschalten der Netzspannung
     bool steamWanted = false;
@@ -119,8 +120,8 @@ struct Machine::Impl {
         if (startPending) {
             return; // erst mit einem gueltigen Messwert
         }
-        cooling = thermal.filteredRawC() > thermal.boilerSetRawC() + kCooldownAboveK;
         thermal.enterBrew(true);
+        cooling = thermal.filteredRawC() > thermal.boilerSetRawC() + Thermal::kTooHotK;
         state = cooling ? State::Cooldown : State::Heating;
     }
 
@@ -138,6 +139,7 @@ struct Machine::Impl {
         steamWanted = false;
         cooling = false;
         thermal.clearReady();
+        thermal.leaveBrew();
     }
 
     void powerOff(uint32_t now) {
@@ -307,6 +309,7 @@ struct Machine::Impl {
         finalizeShot(); // das Spuelwasser gehoert nicht mehr zum Bezug
         activityMs = now;
         flushByHold = byHold;
+        flushLimitMs = !hw.brew.toggle && !byHold && state != State::Cooldown ? kTapFlushMs : kMaxBrewMs;
         brew.start(Bean{}, now);
         state = State::Flushing;
     }
@@ -357,7 +360,7 @@ struct Machine::Impl {
     }
 
     void brewOrFlush(uint32_t now) {
-        if (state == State::Cooldown) {
+        if (state == State::Cooldown || thermal.tooHotToBrew()) {
             startFlush(now, false); // Kuehlspuelen, kein Bezug
         } else {
             startShot(now);
@@ -457,7 +460,7 @@ struct Machine::Impl {
     /// sofort beginnen, statt auf die vorsichtig geschaetzte Gruppe zu warten.
     bool canTune() const {
         return (state == State::Soaking || state == State::Ready) && thermal.valid() &&
-               (thermal.startedWarm() || thermal.groupGapC() <= kTuneMaxGroupGapK) &&
+               (thermal.startedWarm() || thermal.groupMissingK() <= kTuneMaxGroupMissingK) &&
                std::fabs(thermal.filteredRawC() - thermal.brewSetC() - s.sensorOffsetC) <= kTuneMaxErrorK;
     }
 
@@ -507,7 +510,7 @@ struct Machine::Impl {
                 }
                 break;
             case State::Flushing:
-                if (brew.elapsedMs(now) >= kMaxBrewMs) {
+                if (brew.elapsedMs(now) >= flushLimitMs) {
                     resume(now);
                 }
                 break;
@@ -556,11 +559,12 @@ struct Machine::Impl {
             case State::Heating:
             case State::Soaking:
             case State::Ready:
+                return thermal.brew(false, false, true, dtS);
             case State::Backflush:
-                return thermal.brew(false, false, dtS);
+                return thermal.brew(false, false, false, dtS);
             case State::Brewing:
             case State::Flushing:
-                return thermal.brew(true, pump, dtS);
+                return thermal.brew(true, pump, false, dtS);
             case State::Steam:
                 return thermal.steam(dtS);
             case State::Autotune:
@@ -736,7 +740,7 @@ struct Machine::Impl {
                 endSteam(now);
                 return true;
             case Command::BackflushStart:
-                if (!regulating() || !hw.brew.enabled) {
+                if (!regulating() || !hw.brew.enabled || thermal.tooHotToBrew()) {
                     return state == State::Backflush;
                 }
                 activityMs = now;

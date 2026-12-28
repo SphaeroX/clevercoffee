@@ -11,8 +11,10 @@ constexpr float kReadySlope = 0.04f;
 constexpr float kReadyDwellS = 10;
 constexpr float kReadyLeaveS = 3;
 constexpr float kReadyLostK = 1.5f;     // ebenso
-constexpr float kGroupReadyK = 5;
-constexpr float kGroupLeaveK = 8;
+constexpr float kGroupLeaveK = 5;
+constexpr float kSensorMaxC = 120;     // Rohwert beim Durchwaermen, unter dem Messbereich beider Sensoren
+constexpr float kAheadMaxK = 20;
+constexpr float kFlattenS = 10;        // nach coastS, bis der Messwert flach ist
 constexpr float kSteamBandK = 3;
 constexpr float kSteamLeaveK = 6;
 constexpr float kSteamDrawSlope = -0.05f;  // K/s
@@ -33,16 +35,20 @@ PidGains Thermal::steamGains() const {
 }
 
 float Thermal::holdAt(const PlantModel& plant, float rawC) const {
-    return holdPower(plant, rawC, brewC() - group_.temp(), settings_.groupTauMin);
+    return holdPower(plant, rawC, groupRestC(rawC - settings_.sensorOffsetC, plant.ambient) - group_.temp());
 }
 
-float Thermal::holdPct() const {
-    return holdAt(settings_.plant, boilerSetRawC());
+HeatUp::Input Thermal::heatInput(float setC, float holdPct, float dtS) const {
+    return {estimator_.temp(), estimator_.slope(), setC, holdPct, settings_.plant.gain, settings_.coastS, settings_.plant.delay, dtS};
+}
+
+float Thermal::boilerNowC() const {
+    return brewC() + std::clamp(brewHeat_.ahead(heatInput(0, 0, 0)), -kAheadMaxK, kAheadMaxK);
 }
 
 void Thermal::settingsChanged(const Settings& before) {
     if (group_.started()) {
-        const float shift = holdAt(before.plant, boilerSetRawC()) - holdPct();
+        const float shift = holdAt(before.plant, boilerSetRawC()) - holdAt(settings_.plant, boilerSetRawC());
         if (shift != 0) {
             brewPid_.shiftIntegral(shift);
             learnedIntegral_ += shift;
@@ -67,11 +73,12 @@ void Thermal::measure(bool valid, float rawC, bool waterFlowing, float dtS) {
     estimator_.update(rawC, dtS);
     if (!group_.started()) {
         group_.init(brewC(), settings_.plant.ambient,
-                    groupAfterPause(last_, brewC(), settings_.plant, settings_.groupTauMin));
+                    groupAfterPause(last_, brewC(), settings_.plant));
         startedWarm_ = true;
     }
     startedWarm_ = startedWarm_ && brewC() >= brewSetC() - kWarmStartK;
-    group_.update(brewC(), settings_.groupTauMin, waterFlowing, dtS);
+    // Unter kaltem Wasser sagt die Steigung nichts ueber den Boiler an der Gruppe.
+    group_.update(waterFlowing ? brewC() : boilerNowC(), settings_.plant.ambient, waterFlowing, dtS);
 }
 
 float Thermal::brewSetC() const {
@@ -79,14 +86,40 @@ float Thermal::brewSetC() const {
 }
 
 float Thermal::boilerSetC() const {
-    // Zuschlag laeuft aus, bevor die Gruppe als warm gilt.
-    const float share = std::clamp((groupGapC() - kGroupReadyK) / 10, 0.0f, 1.0f);
-    return brewSetC() + settings_.warmupBoostC * share;
+    if (warmup_.stage() != Warmup::Stage::Charge) {
+        return brewSetC();
+    }
+    return std::max(brewSetC(), std::min(kWarmupMaxC, kSensorMaxC - settings_.sensorOffsetC));
+}
+
+void Thermal::planWarmup(bool overheat) {
+    const Warmup::Stage before = warmup_.stage();
+    const float chargeRawC = boilerSetRawC();
+    const bool full = brewHeat_.phase() == HeatUp::Phase::Full;
+    if (overheat) {
+        warmup_.update({boilerNowC(), group_.temp()}, brewSetC(), settings_.plant, group_.known(), full ? settings_.coastS + kFlattenS : 0);
+    } else {
+        warmup_.stop();
+    }
+    if (warmup_.stage() == before) {
+        return;
+    }
+    if (warmup_.stage() == Warmup::Stage::Release) {
+        // Rollt der Boiler schon auf den Deckel zu, bleibt das der erwartete Hoechstwert; daraus lernt coastS.
+        const bool rolling = brewHeat_.phase() == HeatUp::Phase::Coast;
+        peakRawC_ = rolling ? chargeRawC : boilerNowC() + settings_.sensorOffsetC;
+        if (full) {
+            brewHeat_.cut(heatInput(peakRawC_, 0, 0), peakRawC_);
+        }
+    } else {
+        brewPid_.reset(boilerSetRawC(), learnedIntegral_);
+    }
 }
 
 void Thermal::enterBrew(bool fromStandby) {
     clearReady();
     recoverS_ = 0;
+    warmup_.begin({brewC(), group_.temp()}, brewSetC(), settings_.plant, group_.known());
     brewHeat_.begin(estimator_.temp(), boilerSetRawC());
     if (!fromStandby) {
         brewHeat_.disturb();
@@ -94,17 +127,22 @@ void Thermal::enterBrew(bool fromStandby) {
     brewPid_.reset(boilerSetRawC(), learnedIntegral_);
 }
 
-float Thermal::brew(bool drawing, bool pumping, float dtS) {
-    const float set = boilerSetRawC();
+float Thermal::brew(bool drawing, bool pumping, bool overheat, float dtS) {
+    if (!drawing) {
+        planWarmup(overheat);
+    }
+    // Im Bezug zaehlt nur die Bruehtemperatur.
+    const bool release = !drawing && warmup_.stage() == Warmup::Stage::Release;
+    const float set = drawing ? brewSetC() + settings_.sensorOffsetC : release ? peakRawC_ : boilerSetRawC();
     const float temp = estimator_.temp();
     const float slope = estimator_.slope();
-    const float hold = holdPct();
+    const float hold = holdAt(settings_.plant, set);
     terms_ = {};
 
     if (drawing || slope < -0.05f) {
         brewHeat_.disturb();
     }
-    if (!heatingUp() && brewHeat_.needed(temp, set)) {
+    if (!release && !heatingUp() && brewHeat_.needed(temp, set)) {
         brewHeat_.begin(temp, set);
         brewHeat_.disturb();
     }
@@ -118,12 +156,14 @@ float Thermal::brew(bool drawing, bool pumping, float dtS) {
 
     const bool byHeatUp = heatingUp();
     const float coast = std::clamp(hold + learnedIntegral_, 0.0f, 100.0f);
-    float out = brewHeat_.step({temp, slope, set, coast, settings_.plant.gain, settings_.coastS, settings_.plant.delay, dtS});
+    float out = brewHeat_.step(heatInput(set, coast, dtS));
     if (byHeatUp) {
         terms_.ff = out;
         if (!heatingUp()) {
             brewPid_.reset(set, learnedIntegral_);
         }
+    } else if (release) {
+        return 0; // der Ueberschuss im Boiler heizt die Gruppe
     } else {
         out = brewPid_.step(set, temp, slope, hold, dtS, settled);
         terms_ = brewPid_.terms();
@@ -147,6 +187,7 @@ float Thermal::brew(bool drawing, bool pumping, float dtS) {
 
 void Thermal::enterSteam() {
     clearReady();
+    leaveBrew();
     steamHeat_.begin(estimator_.temp(), settings_.steamTempC);
     steamHeat_.disturb();
     steamDrawn_ = false;
@@ -177,7 +218,7 @@ float Thermal::steam(float dtS) {
     }
     if (steamHeat_.phase() != HeatUp::Phase::Done) {
         const float out =
-            steamHeat_.step({temp, estimator_.slope(), set, hold, settings_.plant.gain, settings_.coastS, settings_.plant.delay, dtS});
+            steamHeat_.step(heatInput(set, hold, dtS));
         if (steamHeat_.phase() == HeatUp::Phase::Done) {
             steamPid_.reset(set, learnedIntegral_);
         }
@@ -204,7 +245,7 @@ void Thermal::updateBrewReady(float dtS) {
     const float error = std::fabs(estimator_.temp() - boilerSetRawC());
     const float band = settings_.readyBandK;
     if (ready_) {
-        const bool outside = error > band + kReadyLeaveK || groupGapC() > kGroupLeaveK;
+        const bool outside = error > band + kReadyLeaveK || groupMissingK() > kGroupLeaveK;
         unreadyS_ = outside ? unreadyS_ + dtS : 0;
         if (unreadyS_ > kReadyLeaveS || error > band + kReadyLostK) {
             clearReady();
@@ -212,7 +253,7 @@ void Thermal::updateBrewReady(float dtS) {
         return;
     }
     const bool inside =
-        !heatingUp() && error <= band && std::fabs(slope()) <= kReadySlope && groupGapC() <= kGroupReadyK;
+        !heatingUp() && error <= band && std::fabs(slope()) <= kReadySlope && groupMissingK() <= kGroupReadyK;
     readyS_ = inside ? readyS_ + dtS : 0;
     ready_ = readyS_ >= kReadyDwellS;
 }
@@ -226,22 +267,9 @@ int Thermal::etaS() const {
     if (ready_) {
         return 0;
     }
-    const float set = boilerSetRawC();
-    const float temp = estimator_.temp();
-    const PlantModel& plant = settings_.plant;
-    float heatS = 0;
-    float gap = groupGapC();
-    if (set - temp > 1) {
-        const float rise = std::max(100 * plant.gain - plant.loss * (0.5f * (set + temp) - plant.ambient), 0.05f);
-        heatS = (set - temp) / rise + settings_.coastS;
-        const float tau = settings_.groupTauMin * 60;
-        gap -= (0.5f * (set + temp) - settings_.sensorOffsetC - group_.temp()) * (1 - std::exp(-heatS / tau));
-    }
-    const float settleS = heatS + 15 + kReadyDwellS - readyS_;
-    // Die Gruppe strebt gegen den Boiler, nicht gegen den Bruehsollwert.
-    const float above = boilerSetC() - brewSetC();
-    const float soakS = settings_.groupTauMin * 60 * std::log(std::max((gap + above) / (kGroupReadyK + above), 1.0f));
-    return static_cast<int>(std::max(settleS, heatS + soakS + kReadyDwellS));
+    const float settleS = settings_.coastS + kReadyDwellS;   // so lange braucht der Sensor, um es zu zeigen
+    const float warmS = warmupTimeS({boilerNowC(), group_.temp()}, warmup_.stage(), brewSetC(), settings_.plant);
+    return static_cast<int>(warmS + settleS - readyS_);
 }
 
 } // namespace silvia

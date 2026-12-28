@@ -95,8 +95,6 @@ bool sanitize(Settings& s) {
     changed |= fix(s.sensorOffsetC, 0, 20, def.sensorOffsetC);
     changed |= fix(s.steamTempC, 110, 135, def.steamTempC);
     changed |= fix(s.brewBoostPct, 0, 100, def.brewBoostPct);
-    changed |= fix(s.warmupBoostC, 0, 8, def.warmupBoostC);
-    changed |= fix(s.groupTauMin, 1, 30, def.groupTauMin);
     changed |= fix(s.coastS, 2, 40, def.coastS);
     changed |= fix(s.readyBandK, 0.2f, 2, def.readyBandK);
 

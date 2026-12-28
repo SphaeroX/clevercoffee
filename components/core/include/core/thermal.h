@@ -8,6 +8,7 @@
 #include "core/heatup.h"
 #include "core/pid.h"
 #include "core/types.h"
+#include "core/warmup.h"
 
 namespace silvia {
 
@@ -30,19 +31,26 @@ class Thermal {
     /// Korrigierte Temperatur (Sensor - Offset).
     float brewC() const { return estimator_.temp() - settings_.sensorOffsetC; }
     float groupC() const { return group_.temp(); }
-    float groupGapC() const { return brewSetC() - group_.temp(); }
+    /// So viel fehlt der Gruppe bis zu ihrer Ruhetemperatur; negativ, wenn sie waermer ist.
+    float groupMissingK() const { return groupRestC(brewSetC(), settings_.plant.ambient) - group_.temp(); }
+    /// Der Boiler ist zum Durchwaermen ueberheizt (oder gleich, der Sensor hinkt nach): kein Bezug moeglich.
+    bool tooHotToBrew() const { return boilerNowC() > brewSetC() + kTooHotK; }
     /// Beim Einschalten war der Boiler schon fast auf Bruehtemperatur und ist seither nicht ausgekuehlt.
     /// Die geschaetzte Gruppe ist dann zu kalt, siehe GroupModel::init.
     bool startedWarm() const { return startedWarm_; }
     float brewSetC() const;
-    /// Boiler-Sollwert einschliesslich Durchwaermzuschlag, in korrigierter Temperatur.
+    /// Boiler-Sollwert, beim Durchwaermen ueber der Bruehtemperatur; in korrigierter Temperatur.
     float boilerSetC() const;
     float boilerSetRawC() const { return boilerSetC() + settings_.sensorOffsetC; }
-    float holdPct() const;
+
+    static constexpr float kTooHotK = 8;
 
     void enterBrew(bool fromStandby);
     /// Leistung im Bruehbetrieb. `drawing`: Bezug laeuft, `pumping`: Wasser fliesst gerade.
-    float brew(bool drawing, bool pumping, float dtS);
+    /// `overheat`: Der Boiler darf zum Durchwaermen ueber die Bruehtemperatur.
+    float brew(bool drawing, bool pumping, bool overheat, float dtS);
+    /// Die Maschine heizt nicht mehr.
+    void leaveBrew() { brewHeat_.stop(); }
     void enterSteam();
     float steam(float dtS);
     /// Nach dem Dampf wieder auf Bruehtemperatur?
@@ -60,12 +68,18 @@ class Thermal {
 
   private:
     float holdAt(const PlantModel& plant, float rawC) const;
+    HeatUp::Input heatInput(float setC, float holdPct, float dtS) const;
+    /// Boilertemperatur ohne den Verzug des Sensors.
+    float boilerNowC() const;
+    void planWarmup(bool overheat);
     PidGains steamGains() const;
 
     const Settings& settings_;
     TempEstimator estimator_;
     GroupModel group_;
     Warmth last_;
+    Warmup warmup_;
+    float peakRawC_ = 0;        // so heiss wird der Boiler nach dem Loslassen noch
     HeatUp brewHeat_{8};
     HeatUp steamHeat_{4};
     Pid brewPid_;

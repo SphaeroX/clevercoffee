@@ -117,8 +117,6 @@ std::string write(const AppConfig& c, bool stored) {
     w.number("sensorOffset", s.sensorOffsetC)
         .number("steamTemp", s.steamTempC)
         .number("brewBoost", s.brewBoostPct)
-        .number("warmupBoost", s.warmupBoostC)
-        .number("groupTau", s.groupTauMin)
         .number("coast", s.coastS)
         .number("readyBand", s.readyBandK)
         .integer("lamp", static_cast<int>(s.lamp))
@@ -186,6 +184,7 @@ class Reader {
     const std::string& error() const { return error_; }
 
     void read(const cJSON* root) {
+        // "warmupBoost" und "groupTau" stehen noch in alten Sicherungen und werden ueberlesen.
         if (!object(root, "",
                     {"hw", "beans", "activeBean", "pid", "plant", "sensorOffset", "steamTemp", "brewBoost", "warmupBoost",
                      "groupTau", "coast", "readyBand", "lamp", "powerOn", "standbyEnabled", "standbyMin", "scale", "grinder", "backflush",
@@ -215,8 +214,6 @@ class Reader {
             s_.steamTempC = maxSteamTemp(s_.hw.sensor);
         }
         number(root, "brewBoost", s_.brewBoostPct);
-        number(root, "warmupBoost", s_.warmupBoostC);
-        number(root, "groupTau", s_.groupTauMin);
         number(root, "coast", s_.coastS);
         number(root, "readyBand", s_.readyBandK);
         enumeration(root, "lamp", s_.lamp, 2);

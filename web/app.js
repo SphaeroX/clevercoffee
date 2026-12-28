@@ -324,9 +324,10 @@ function paint() {
     text($('footL'), `Boiler ${num(s.temp)} °C`);
     text($('footR'), `Heizung ${num(s.power, 0)} %`);
   } else {
-    const target = s.set > 0 ? s.set : s.brewSet;
+    const over = ['heating', 'soaking'].includes(s.state) && s.set > s.brewSet + 1;
+    const target = s.set > 0 && !over ? s.set : s.brewSet;
     level = hasTemp ? (s.temp - 20) / (target - 20) : 0;
-    goal = `Ziel ${num(target)} °C`;
+    goal = `Ziel ${num(target)} °C${over ? `, vorher bis ${num(s.set, 0)} °C` : ''}`;
     text(big, hasTemp ? num(s.temp) : '–');
     text($('bigUnit'), '°C');
     text($('footL'), `Heizung ${num(s.power, 0)} %`);
@@ -379,8 +380,11 @@ function paintAlarm(s) {
 }
 
 let noticeKey = '';
+// Zum Durchwärmen ist der Boiler heißer als zum Brühen, dann spült der Brühschalter nur.
+const tooHot = (s) => ['heating', 'soaking'].includes(s.state) && s.temp > s.brewSet + 8;
+
 function paintNotice(s) {
-  const key = s.state === 'fault' || s.state === 'unconfigured' ? s.state + s.fault : s.state === 'cooldown' ? 'cooldown' + s.phase : '';
+  const key = s.state === 'fault' || s.state === 'unconfigured' ? s.state + s.fault : s.state === 'cooldown' ? 'cooldown' + s.phase : tooHot(s) ? 'toohot' : '';
   const box = $('notice');
   show(box, !!key);
   if (key === noticeKey) return;
@@ -395,6 +399,8 @@ function paintNotice(s) {
     const btn = h('button', { class: 'btn', onclick: () => act(btn, msg, () => command('clear_fault', (x) => x.state !== 'fault')) }, 'Fehler quittieren');
     box.replaceChildren(h('p', null, why), h('ul', null, checks.map((c) => h('li', null, c))), h('div', { class: 'actions' }, btn), msg,
       h('p', { class: 'quiet' }, s.fault === 'heaterstuck' ? 'Quittieren löscht nur die Meldung, das Relais bleibt defekt.' : 'Danach bleibt die Maschine aus, bis du sie wieder einschaltest.'));
+  } else if (key === 'toohot') {
+    box.replaceChildren(h('p', null, 'Der Boiler ist zum Durchwärmen heißer als zum Brühen. Solange spült der Brühschalter nur, ein Bezug startet noch nicht.'));
   } else if (key) {
     box.replaceChildren(h('p', null, (s.phase === 'done' ? 'Schalte den Brühschalter aus und dann kurz wieder ein' : 'Schalte kurz den Brühschalter ein') + ': Durchlaufendes Wasser kühlt den Boiler schneller auf Brühtemperatur.'));
   }
@@ -1063,8 +1069,7 @@ function tunePage() {
     h('div', { class: 'field' }, h('h2', null, 'Autotune'),
       h('p', null, 'Die Silvia E schaltet sich 30 Minuten nach dem Einschalten selbst ab, Autotune braucht etwa 15 Minuten. So passt es:'),
       h('ol', { class: 'bullets' },
-        h('li', null, 'Einschalten und warten, bis „Bereit“ angezeigt wird. Das dauert etwa 15 Minuten.'),
-        h('li', null, 'Noch etwa 10 Minuten durchwärmen lassen.'),
+        h('li', null, 'Einschalten und warten, bis „Bereit“ angezeigt wird. Das dauert nach einem Kaltstart rund 21 Minuten. Danach nicht länger als 5 Minuten warten, sonst schaltet die Maschine sich vorher ab.'),
         h('li', null, 'Die Maschine am Schalter aus- und nach 10 Sekunden wieder einschalten.'),
         h('li', null, 'Hier das Heizen einschalten und Autotune sofort starten. Danach kein Wasser beziehen.')),
       info$, bar, h('div', { class: 'actions' }, start, stop), msg),
@@ -1432,12 +1437,11 @@ function systemFacts() {
 
 const PAGES = {
   regelung: ['Regelung', () => settings.plant.valid ? 'ausgemessen' : `Kp ${short(settings.pid.kp)}`, tunePage],
-  aufheizen: ['Aufheizen', () => settings.warmupBoost ? `+${short(settings.warmupBoost)} K` : '', () => [
+  aufheizen: ['Aufheizen', () => '', () => [
     h('p', null, 'Der Boiler ist in wenigen Minuten heiß, die schwere Brühgruppe braucht länger. „Bereit“ erscheint erst, wenn beide so weit sind.'),
+    h('p', { class: 'quiet' }, 'Damit das schnell geht, heizt die Maschine den Boiler vorübergehend bis 115 °C. Sie berechnet laufend, wann sie die Heizung ausschalten muss, damit Boiler und Gruppe gleichzeitig fertig sind. War die Maschine noch warm, heizt sie entsprechend kürzer oder gar nicht darüber. Solange der Boiler zu heiß ist, spült der Brühschalter nur.'),
     h('div', { class: 'fields' },
       N('readyBand', { label: 'Toleranz für „Bereit“', unit: 'K', min: 0.2, max: 2, by: 0.1, help: 'So weit darf die Temperatur nach oben und unten vom Ziel abweichen, damit „Bereit“ erscheint und die Lampe blinkt. Bei 0,5 und einem Ziel von 94 °C also von 93,5 bis 94,5 °C.' }),
-      N('warmupBoost', { label: 'Beim Durchwärmen heißer fahren', unit: 'K', min: 0, max: 8, by: 0.5, help: 'Der Boiler läuft in dieser Zeit wärmer als nötig, damit die Brühgruppe schneller warm wird. 0 schaltet das ab.' }),
-      N('groupTau', { label: 'Trägheit der Brühgruppe', unit: 'min', min: 1, max: 30, by: 0.5, help: 'Die Gruppe hat keinen Sensor, ihre Temperatur wird berechnet. Ist der erste Kaffee zu sauer, obwohl „Bereit“ angezeigt wird, höher stellen.' }),
       N('coast', { label: 'Heizung früher abschalten', unit: 's', min: 2, max: 40, by: 1, help: 'So lange steigt die Temperatur nach dem Abschalten noch weiter. Die Maschine lernt den Wert bei jedem Kaltstart selbst.' }))]],
   dampf: ['Dampf', () => `${short(settings.steamTemp)} °C`, () => [h('div', { class: 'fields' },
     N('steamTemp', { label: 'Dampftemperatur', unit: '°C', min: settings.limits.steamTemp[0], max: settings.limits.steamTemp[1], by: 1, help: 'Höher gibt mehr und trockeneren Dampf. Das eingebaute Dampfthermostat begrenzt unabhängig davon bei etwa 140 °C.' }))]],
