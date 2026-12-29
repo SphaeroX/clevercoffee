@@ -19,6 +19,12 @@
 #include <cstdio>
 #include <cstring>
 
+// Ohne GATT-Server bleibt die Rueckfrage der Bookoo nach der Paketgroesse unbeantwortet: verbunden, aber keine Messwerte.
+// Eine vorhandene sdkconfig.silvia uebernimmt Aenderungen aus sdkconfig.defaults nicht von selbst.
+#if !CONFIG_BT_NIMBLE_GATT_SERVER
+#error "sdkconfig.silvia ist veraltet (GATT-Server fehlt): Datei loeschen und neu bauen"
+#endif
+
 namespace silvia::scale {
 namespace {
 
