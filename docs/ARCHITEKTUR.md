@@ -85,6 +85,7 @@ Nachmessen: Kaltstart mit einem Fühler an der Gruppe, Werte nach etwa 10, 20, 3
   - Befehle: Tara `03 0A 01 00 00 08`, Start `03 0A 04 00 00 0D`, Stopp `03 0A 05 00 00 0C`, Reset `03 0A 06 00 00 0F`, Tara und Start zusammen `03 0A 07 00 00 0E` (vom Hersteller empfohlen, setzt den Timer selbst zurück).
   - Messwert, 20 Byte: `03 0B`, Zeit ms (3), Anzeigeeinheit (Ultra: 1 = g, 2 = oz; das Gewicht kommt trotzdem immer in Gramm), Vorzeichen (`2B`/`2D` laut alter Bibliothek), Gewicht x100 (3), Flussvorzeichen, Fluss x100 (2), Akku %, Standby (2), Summer, Glättung, Reserve, Prüfsumme. Falsche Prüfsumme: Paket verwerfen.
   - Andere Pakettypen (`0C`, `0D`, `0F`) ignorieren. Die Acaia-Befehle „Identify“ und „Notification Request“ nicht an Bookoo senden.
+- Leerbezüge kommen nicht in die Bezugsliste: alles unter 5 s, mit Waage unter 20 s mit weniger als 1 g, ohne Waage unter 15 s (`kFlushMaxUnweighedS` in `components/core/machine.cpp`). Ausnahme ohne Waage: Der Bezug hat sein Zeitziel erreicht.
 - Eine fehlende oder gestörte Waage darf Heizen und Brühen nie blockieren.
 
 ## Zielzeit und Mahlgrad

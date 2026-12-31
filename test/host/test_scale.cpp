@@ -176,7 +176,31 @@ TEST(flushIsNotListedAsShot) {
     CHECK(draw(true, 0, 10) == 0);  // Wasser laeuft an der Waage vorbei
     CHECK(draw(true, 2, 10) == 1);  // abgebrochener Bezug
     CHECK(draw(true, 0, 28) == 1);  // verstopft
-    CHECK(draw(false, 0, 10) == 1); // ohne Waage nicht unterscheidbar
+    CHECK(draw(false, 0, 6) == 0);  // ohne Waage zaehlt die Dauer
+    CHECK(draw(false, 0, 14) == 0);
+    CHECK(draw(false, 0, 17) == 1);
+}
+
+TEST(shortTimedShotWithoutScaleIsListed) {
+    Settings s = scaleSettings();
+    s.beans[0].targetS = 10;
+    ScaleRig r(s);
+    r.scale.connected = false;
+    r.startShot();
+    CHECK(r.runUntil([&] { return !r.is(State::Brewing); }, 14));
+    r.run(20);
+    CHECK(r.shots == 1 && r.shot.grams == 0);
+}
+
+TEST(shortShotIsListedWhenTheScaleDropsOut) {
+    ScaleRig r;
+    r.startShot();
+    r.run(11);
+    r.scale.connected = false;
+    r.run(1);
+    r.brewSwitch = false;
+    r.run(20);
+    CHECK(r.shots == 1);   // die Waage hatte schon Kaffee gesehen
 }
 
 TEST(cupMovedDuringShot) {

@@ -314,7 +314,7 @@ TEST(momentaryButton) {
     };
     press(0.2);
     CHECK(r.is(State::Brewing));
-    r.run(10);
+    r.run(18);
     press(0.2);
     CHECK(!r.is(State::Brewing) && idle(r));
     r.run(5);

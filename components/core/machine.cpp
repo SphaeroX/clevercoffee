@@ -19,6 +19,7 @@ constexpr uint32_t kLongPressMs = 600;
 constexpr uint32_t kSteamLimitMs = 20 * 60000;
 constexpr float kMinShotS = 5;
 constexpr float kFlushMaxS = 20;       // laenger ohne Gewicht: eher ein verstopfter Bezug
+constexpr float kFlushMaxUnweighedS = 15; // ohne Waage entscheidet allein die Dauer
 constexpr float kFlushMaxG = 1;
 constexpr uint32_t kTapFlushMs = 10000; // Taster bei ueberheiztem Boiler: niemand wartet auf das Ende
 constexpr float kSettleMinS = 3;
@@ -80,6 +81,7 @@ struct Machine::Impl {
     float settleS = 0;
     bool heldAfterShot = false;  // Schalter steht nach dem Bezug noch auf "ein"
     bool weighed = false;
+    bool stoppedByTime = false;
     float gramsAtStop = 0;
     float flowAtStop = 0;
     bool shotReady = false;
@@ -217,6 +219,7 @@ struct Machine::Impl {
         shot.extractS = static_cast<float>(brew.extractionMs(now)) / 1000;
         st.shotS = shot.seconds;
         weighed = s.scale.enabled && weight.live();
+        stoppedByTime = brew.timeReached(now);
         gramsAtStop = weight.grams();
         flowAtStop = weight.stopFlow();
         weight.pumpStopped();
@@ -283,8 +286,10 @@ struct Machine::Impl {
             shot.grams = std::max(weight.grams(), kChokedG);
             learnLag();
         }
-        // Die Waage hat bis zum Ende nichts gesehen: Leerbezug, gehoert nicht in die Liste.
-        const bool flushed = weighed && gramsAtStop < kFlushMaxG && shot.seconds < kFlushMaxS;
+        // Kurz und kein Kaffee gesehen: Leerbezug, gehoert nicht in die Liste. Ohne Waage zaehlt ein Bezug,
+        // der sein Zeitziel erreicht hat, auch wenn es kurz ist.
+        const bool brief = weighed ? shot.seconds < kFlushMaxS : shot.seconds < kFlushMaxUnweighedS && !stoppedByTime;
+        const bool flushed = brief && gramsAtStop < kFlushMaxG;
         if (shot.seconds >= kMinShotS && !flushed) {
             shot.seq = ++shotSeq;
             finished = shot;
