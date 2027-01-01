@@ -19,10 +19,10 @@
 #include <cstdio>
 #include <cstring>
 
-// Die Bookoo fragt nach dem Verbinden nach der Paketgroesse. Ohne GATT-Server bleibt das unbeantwortet und es kommen
-// keine Messwerte.
-#if !CONFIG_BT_NIMBLE_ROLE_PERIPHERAL
-#error "CONFIG_BT_NIMBLE_ROLE_PERIPHERAL fehlt: sdkconfig.silvia ist veraltet, siehe AGENTS.md"
+// Ohne GATT-Server bleibt die Rueckfrage der Bookoo nach der Paketgroesse unbeantwortet: verbunden, aber keine Messwerte.
+// Eine vorhandene sdkconfig.silvia uebernimmt Aenderungen aus sdkconfig.defaults nicht von selbst.
+#if !CONFIG_BT_NIMBLE_GATT_SERVER
+#error "sdkconfig.silvia ist veraltet (GATT-Server fehlt): Datei loeschen und neu bauen"
 #endif
 
 namespace silvia::scale {
