@@ -174,7 +174,8 @@ th:first-child, td:first-child { text-align: left; padding-left: 0; }
 .back { min-height: 44px; display: inline-flex; align-items: center; justify-self: start; }
 .beans li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 14px 0; border-top: 1px solid var(--line); align-items: center; }
 .beans h2 { overflow-wrap: anywhere; }
-.beans .actions { grid-column: 1 / -1; margin-top: 8px; }
+.beans p, .beans .actions { grid-column: 1 / -1; }
+.beans .actions { margin-top: 8px; }
 .beans .temp { font: 400 1.7rem/1.1 var(--num); }
 .beans li.active { border-top: 4px solid var(--act); }
 .shots li { display: grid; grid-template-columns: 1fr auto auto; gap: 0 18px; padding: 12px 0; border-top: 1px solid var(--line); align-items: baseline; }
