@@ -134,7 +134,7 @@ Fehler: passender Statuscode und `{"error":"Text auf Deutsch"}`.
 | POST | `/api/cmd` | `{"cmd":"..."}` |
 | GET | `/api/history` | `{"dt":2,"temp":[..],"set":[..],"power":[..]}`, ältester Wert zuerst, höchstens 900 |
 | GET | `/api/shots` | `{"shots":[{"seq","time","seconds","extract","startC","minC","setC","grams","goal","target","dose","grind","bean"}],"advice":[{"hint","seconds","grind","shots"}]}`, Bezüge neuester zuerst, höchstens 30. `extract` ist die Zeit ohne Präinfusion und Pause, 0 heißt nicht bekannt. `advice` hat einen Eintrag je Bohne, `hint` ist `none`, `check` (seit dem letzten Bezug verstellt), `fits`, `finer` oder `coarser` |
-| POST | `/api/shots` | `{"seq":12,"grind":10.5}` berichtigt den Mahlgrad eines Bezugs (0 = unbekannt), Antwort wie GET. Der neueste Bezug wird dabei neu ausgewertet, ohne doppelt zu zählen; 409, wenn es den Bezug nicht mehr gibt |
+| POST | `/api/shots` | `{"seq":12,"grind":10.5}` berichtigt den Mahlgrad eines Bezugs (0 = unbekannt), Antwort wie GET. Der neueste Bezug wird dabei neu ausgewertet, ohne doppelt zu zählen; 409, wenn es den Bezug nicht mehr gibt. `{"seq":12,"delete":true}` löscht einen Bezug; beim neuesten wird auch das daraus Gelernte zurückgenommen, außer nach einem Neustart |
 | GET | `/api/info` | `{"version","idf","uptimeS","heapFree","ip","ssid","rssi","hostname","reset","ap","authEnabled","scale","importNotes":[..]}` |
 | GET | `/api/wifi/scan` | `{"networks":[{"ssid","rssi","secure"}]}` |
 | POST | `/api/wifi` | `{"ssid","password"}`; die Antwort kommt noch über das alte Netz, danach Neustart |

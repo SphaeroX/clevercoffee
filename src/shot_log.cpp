@@ -43,6 +43,14 @@ void clear() {
     store::shotsChanged();
 }
 
+bool remove(uint32_t seq) {
+    taskENTER_CRITICAL(&s_lock);
+    const bool found = erase(s_log, seq);
+    taskEXIT_CRITICAL(&s_lock);
+    if (found) store::shotsChanged();
+    return found;
+}
+
 bool setGrind(uint32_t seq, float grind) {
     bool found = false;
     taskENTER_CRITICAL(&s_lock);

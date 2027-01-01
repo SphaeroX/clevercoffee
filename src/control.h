@@ -31,6 +31,9 @@ Result forgetScale();
 /// Traegt nach, auf welchem Mahlgrad die Muehle bei einem Bezug stand (0 = unbekannt), und wertet ihn neu aus.
 /// Rejected: Den Bezug gibt es nicht mehr.
 Result correctGrind(uint32_t seq, float grind);
+/// Loescht einen Bezug. War es der neueste, wird auch das daraus Gelernte zurueckgenommen (nicht nach einem Neustart).
+/// Rejected: Den Bezug gibt es nicht mehr.
+Result deleteShot(uint32_t seq);
 
 /// Uebernimmt Einstellungen und haelt im selben Schritt die Maschine an (wie suspend(false)), fuer eine geaenderte
 /// Verdrahtung. Danach entweder neu starten oder mit resume() den alten Stand wiederherstellen.

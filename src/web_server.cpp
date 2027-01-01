@@ -408,18 +408,24 @@ esp_err_t getShots(httpd_req_t* req) {
     return sendJson(req, w.str());
 }
 
-/// {"seq":12,"grind":10.5}: Mahlgrad eines Bezugs berichtigen, 0 = unbekannt. Antwort wie GET.
+/// {"seq":12,"grind":10.5}: Mahlgrad eines Bezugs berichtigen, 0 = unbekannt. {"seq":12,"delete":true}: loeschen. Antwort wie GET.
 esp_err_t postShots(httpd_req_t* req) {
     std::string body;
     if (!readBody(req, body)) return ESP_FAIL;
     const JsonPtr root(parseJson(body.data(), body.size()));
     const cJSON* seq = cJSON_GetObjectItemCaseSensitive(root.get(), "seq");
     const cJSON* grind = cJSON_GetObjectItemCaseSensitive(root.get(), "grind");
-    if (!cJSON_IsNumber(seq) || !(seq->valuedouble >= 1 && seq->valuedouble <= UINT32_MAX) || !cJSON_IsNumber(grind) ||
-        !(grind->valuedouble == 0 || (grind->valuedouble >= 0.01 && grind->valuedouble <= kMaxGrind))) {
+    const cJSON* remove = cJSON_GetObjectItemCaseSensitive(root.get(), "delete");
+    if (!cJSON_IsNumber(seq) || !(seq->valuedouble >= 1 && seq->valuedouble <= UINT32_MAX)) {
+        return sendError(req, kBadRequest, "Feld „seq“ fehlt");
+    }
+    if (remove && (!cJSON_IsTrue(remove) || grind)) return sendError(req, kBadRequest, "„delete“ muss true sein und allein stehen");
+    if (!remove && (!cJSON_IsNumber(grind) ||
+        !(grind->valuedouble == 0 || (grind->valuedouble >= 0.01 && grind->valuedouble <= kMaxGrind)))) {
         return sendError(req, kBadRequest, "Der Mahlgrad muss zwischen 0,01 und 500 liegen, oder 0 für unbekannt");
     }
-    switch (control::correctGrind(static_cast<uint32_t>(seq->valuedouble), static_cast<float>(grind->valuedouble))) {
+    const auto number = static_cast<uint32_t>(seq->valuedouble);
+    switch (remove ? control::deleteShot(number) : control::correctGrind(number, static_cast<float>(grind->valuedouble))) {
     case control::Result::Ok: return getShots(req);
     case control::Result::Rejected: return sendError(req, kConflict, "Diesen Bezug gibt es nicht mehr");
     default: return sendError(req, kUnavailable, "Die Steuerung antwortet nicht");

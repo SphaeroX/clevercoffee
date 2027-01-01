@@ -497,6 +497,19 @@ async function askShotGrind(s, btn, msg) {
     if (route[0] === 'bezuege') renderPage();
   });
 }
+
+async function askDeleteShot(s, btn, msg) {
+  if (!await ask({ title: 'Bezug löschen?', body: [`${s.bean}, ${shotTime(s.time)}, ${num(s.seconds)} s${s.grams ? `, ${num(s.grams)} g` : ''}.`, 'Er lässt sich nicht wiederherstellen und zählt nicht mehr für die Empfehlung zum Mahlgrad.'], ok: 'Löschen', danger: true })) return;
+  act(btn, msg, async () => {
+    ({ shots, advice = [] } = await api('/api/shots', { seq: s.seq, delete: true }));
+    paintLast();
+    paintGrind();
+    chart.draw();
+    shotNote = 'Bezug gelöscht.';
+    setTimeout(() => { shotNote = ''; }, 5000);
+    if (route[0] === 'bezuege') renderPage();
+  });
+}
 let shotNote = ''; // überlebt den Neuaufbau der Liste
 
 function paintLast() {
@@ -1012,6 +1025,10 @@ function shotList() {
     const btn = h('button', { class: 'btn', onclick: () => askShotGrind(s, btn, msg) }, s.grind ? 'Mahlgrad ändern' : 'Mahlgrad eintragen');
     return btn;
   };
+  const deleteButton = (s) => {
+    const btn = h('button', { class: 'btn danger', 'aria-label': `Bezug löschen: ${s.bean}, ${shotTime(s.time)}`, onclick: () => askDeleteShot(s, btn, msg) }, 'Löschen');
+    return btn;
+  };
   const clear = h('button', { class: 'btn danger', onclick: async () => {
     if (await ask({ title: 'Alle Bezüge löschen?', body: 'Die Liste lässt sich nicht wiederherstellen. Die Empfehlung zum Mahlgrad beginnt neu, das Gelernte über die Mühle bleibt.', ok: 'Löschen', danger: true })) act(clear, msg, async () => { await command('clear_shots'); await loadShots(); });
   } }, 'Liste löschen');
@@ -1019,8 +1036,8 @@ function shotList() {
     h('h1', null, 'Bezüge'),
     shots.length ? h('ul', { class: 'shots' }, shots.map((s) => h('li', null,
       h('span', { class: 'name' }, s.bean), h('span', { class: 't' }, num(s.seconds) + ' s'), h('span', { class: 't' }, s.grams ? num(s.grams) + ' g' : '–'),
-      h('span', { class: 'quiet' }, `${shotTime(s.time)}. Start bei ${num(s.startC)} °C, tiefster Wert ${num(s.minC)} °C (${num(s.startC - s.minC)} K Einbruch)${s.grams ? '' : ', ohne Waage'}. ${shotGoal(s)}`), s.goal > 0 && h('div', { class: 'actions' }, grindButton(s))))) :
-      h('p', null, 'Noch kein Bezug aufgezeichnet. Bezüge ab 5 Sekunden erscheinen hier von selbst.'),
+      h('span', { class: 'quiet' }, `${shotTime(s.time)}. Start bei ${num(s.startC)} °C, tiefster Wert ${num(s.minC)} °C (${num(s.startC - s.minC)} K Einbruch)${s.grams ? '' : ', ohne Waage'}. ${shotGoal(s)}`), h('div', { class: 'actions' }, s.goal > 0 && grindButton(s), deleteButton(s))))) :
+      h('p', null, 'Noch kein Bezug aufgezeichnet. Bezüge erscheinen hier von selbst, kurze Leerbezüge nicht.'),
     msg, shots.length > 0 && h('div', { class: 'actions' }, clear));
 }
 

@@ -45,6 +45,7 @@ void shot_log::add(Shot shot) {
     s_log.shots[0] = shot;
     ++s_log.count;
 }
+bool shot_log::remove(uint32_t seq) { return erase(s_log, seq); }
 void shot_log::copy(Log& out) { out = s_log; }
 bool shot_log::setGrind(uint32_t seq, float grind) {
     for (uint32_t i = 0; i < s_log.count; ++i) {
@@ -188,6 +189,55 @@ void testCorrectGrind() {
     CHECK(control::correctGrind(7, 13) == Result::Ok && control::config().machine.beans[0].grind == 12);
 }
 
+void setGrinder(const Grinder& grinder) {
+    uint32_t revision = 0;
+    AppConfig next = control::config(&revision);
+    next.machine.grinder = grinder;
+    CHECK(control::applyConfig(next, revision) == Result::Ok);
+}
+
+void testDeleteShot() {
+    setGrinder({});
+    setBean(0);
+    s_log = {};
+    s_log.lastSeq = 9;
+    s_log.count = 3;
+    s_log.shots[0] = pastShot(9, 28, 0);
+    s_log.shots[1] = pastShot(8, 22, 12);
+    s_log.shots[2] = pastShot(7, 22, 12);
+    CHECK(control::correctGrind(9, 9) == Result::Ok && control::config().machine.grinder.trust > 0);
+    const Grinder learned = control::config().machine.grinder;
+
+    // Ein aelterer Bezug: Reihenfolge und Gelerntes bleiben.
+    CHECK(control::deleteShot(99) == Result::Rejected && s_log.count == 3);
+    CHECK(control::deleteShot(8) == Result::Ok);
+    CHECK(s_log.count == 2 && s_log.shots[0].seq == 9 && s_log.shots[1].seq == 7 && s_log.lastSeq == 9);
+    CHECK(control::deleteShot(8) == Result::Rejected);
+    CHECK(control::config().machine.grinder.trust == learned.trust);
+
+    // Der neueste: das daraus Gelernte geht mit, der naechste wird nicht doppelt gelernt.
+    CHECK(control::deleteShot(9) == Result::Ok && s_log.count == 1 && s_log.shots[0].seq == 7);
+    CHECK(control::config().machine.grinder.trust == 0);
+    CHECK(control::correctGrind(7, 11) == Result::Ok && control::config().machine.grinder.trust == 0);
+    CHECK(control::deleteShot(7) == Result::Ok && s_log.count == 0 && s_log.lastSeq == 9);
+    CHECK(control::deleteShot(7) == Result::Rejected);
+
+    // Muehle nach Bezug 9 gewechselt, dann 9 geloescht: 8 zaehlt weiter zur alten Muehle.
+    s_log.count = 2;
+    s_log.shots[0] = pastShot(9, 28, 9);
+    s_log.shots[1] = pastShot(8, 22, 12);
+    Grinder changed;
+    changed.since = 9;
+    setGrinder(changed);
+    CHECK(control::deleteShot(9) == Result::Ok && control::config().machine.grinder.since == 8);
+
+    // Volle Liste, aeltester und mittlerer Eintrag.
+    s_log.count = shot_log::kMaxShots;
+    for (uint32_t i = 0; i < s_log.count; ++i) s_log.shots[i] = pastShot(40 - i, 28, 9);
+    CHECK(control::deleteShot(11) == Result::Ok && control::deleteShot(25) == Result::Ok);
+    CHECK(s_log.count == 28 && s_log.shots[14].seq == 26 && s_log.shots[15].seq == 24 && s_log.shots[27].seq == 12);
+}
+
 } // namespace
 
 int main() {
@@ -198,6 +248,7 @@ int main() {
     CHECK(control::status().warmth.groupC > 82.9f && control::status().warmth.groupC < 83.2f);   // gemerkter Stand
     testHardwareChange();
     testCorrectGrind();
+    testDeleteShot();
     std::printf("Regeltask: %d Pruefungen, %d Fehler\n", s_checks, s_failed);
     return s_failed ? 1 : 0;
 }

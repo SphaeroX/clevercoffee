@@ -552,6 +552,10 @@ async function handle(req, res) {
     case '/api/shots': {
       const s = shots.find((x) => x.seq === body.seq);
       if (!s) return send({ error: 'Diesen Bezug gibt es nicht mehr' }, 409);
+      if (body.delete) {
+        shots = shots.filter((x) => x !== s);
+        return send({ shots, advice: settings.beans.map(advise) });
+      }
       const b = settings.beans.find((x) => x.name === s.bean);
       if (body.grind && b && b.grind === s.grind && shots.find((x) => x.bean === s.bean) === s) b.grind = body.grind;
       s.grind = body.grind;

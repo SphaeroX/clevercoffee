@@ -18,6 +18,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -29,7 +30,7 @@ namespace {
 
 constexpr TickType_t kReplyTimeout = pdMS_TO_TICKS(1500);
 
-enum class Kind : uint8_t { Command, Config, ConfigAndHold, ForgetScale, CorrectGrind, SuspendStandby, SuspendIdle, Resume };
+enum class Kind : uint8_t { Command, Config, ConfigAndHold, ForgetScale, CorrectGrind, DeleteShot, SuspendStandby, SuspendIdle, Resume };
 
 struct Request {
     Kind kind;
@@ -133,6 +134,7 @@ class Controller {
         }
         case Kind::ForgetScale: forgetScale(); return Result::Ok;
         case Kind::CorrectGrind: return correctGrind(request.shotSeq, request.grind) ? Result::Ok : Result::Rejected;
+        case Kind::DeleteShot: return deleteShot(request.shotSeq) ? Result::Ok : Result::Rejected;
         case Kind::SuspendStandby: {
             const State state = machine_.status().state;
             return suspend(state == State::Standby || state == State::Unconfigured);
@@ -228,6 +230,25 @@ class Controller {
         machine_.updateSettings(s);
         if (redo || (at == 0 && old <= 0)) learnFrom(*log);
         publishConfig();
+        return true;
+    }
+
+    bool deleteShot(uint32_t seq) {
+        const auto before = shots();
+        if (!shot_log::remove(seq)) return false;
+        if (before->shots[0].seq != seq) return true;
+
+        // Es war der neueste: Gelerntes zuruecknehmen. Der naechstaeltere ist schon ausgewertet.
+        Settings s = machine_.settings();
+        const Grinder old = s.grinder;
+        if (canRelearn_ && sameGrinder(old, afterLearning_)) s.grinder = beforeLearning_;
+        canRelearn_ = false;
+        // Die Grenze der alten Muehle darf nicht ueber dem neuesten Bezug liegen, sonst saehe es nach neuer Nummerierung aus.
+        if (before->count > 1) s.grinder.since = std::min(s.grinder.since, before->shots[1].seq);
+        if (!sameGrinder(s.grinder, old)) {
+            machine_.updateSettings(s);
+            publishConfig();
+        }
         return true;
     }
 
@@ -388,6 +409,10 @@ Result forgetScale() {
 
 Result correctGrind(uint32_t seq, float grind) {
     return ask({.kind = Kind::CorrectGrind, .command = {}, .revision = 0, .shotSeq = seq, .grind = grind});
+}
+
+Result deleteShot(uint32_t seq) {
+    return ask({.kind = Kind::DeleteShot, .command = {}, .revision = 0, .shotSeq = seq});
 }
 
 Result suspend(bool standbyOnly) {
